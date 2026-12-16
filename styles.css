@@ -284,6 +284,18 @@ svg {
   display: none;
 }
 
+.icon-sound-off {
+  display: none;
+}
+
+.is-muted .icon-sound-on {
+  display: none;
+}
+
+.is-muted .icon-sound-off {
+  display: block;
+}
+
 .is-fullscreen .icon-expand {
   display: none;
 }
@@ -1287,6 +1299,7 @@ textarea:focus {
     0 0 70px rgba(255, 207, 117, 0.15);
   transform-style: preserve-3d;
   will-change: transform, opacity, filter, clip-path;
+  touch-action: pan-y;   /* 左右滑动留给翻页 */
   opacity: 0;
 }
 
@@ -1387,6 +1400,142 @@ textarea:focus {
   color: var(--ivory-soft);
 }
 
+/* 标题行：标题本身可点，铅笔只是把「可改」这件事说出来 */
+.photo-viewer [hidden] {
+  display: none !important;   /* 组件里写了 display 的元素，hidden 属性会被盖掉 */
+}
+
+.photo-viewer__title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 7px;
+}
+
+.photo-viewer__title h2 {
+  margin-top: 0;
+  cursor: text;
+  border-bottom: 1px dashed transparent;
+  transition: border-color 220ms, color 220ms;
+}
+
+.photo-viewer__title h2:hover {
+  border-bottom-color: rgba(255, 229, 179, 0.32);
+}
+
+.photo-viewer__edit {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: var(--ivory-faint);
+  opacity: 0.5;
+  transition: opacity 220ms, color 220ms;
+}
+
+.photo-viewer__edit:hover {
+  opacity: 1;
+  color: var(--gold-bright);
+}
+
+.photo-viewer__edit svg {
+  width: 13px;
+  height: 13px;
+}
+
+.photo-viewer__title-input {
+  width: min(72vw, 300px);
+  padding: 4px 10px;
+  font-family: var(--serif-zh);
+  font-size: clamp(18px, 2.2vw, 26px);
+  letter-spacing: 0.12em;
+  text-align: center;
+  color: var(--ivory);
+  background: rgba(5, 14, 10, 0.55);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  outline: none;
+}
+
+.photo-viewer__title-input:focus {
+  border-color: var(--gold-dim);
+}
+
+/* 页码 */
+.photo-viewer__counter {
+  position: absolute;
+  top: max(34px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  transform: translateX(-50%);
+  font-size: 10px;
+  letter-spacing: 0.3em;
+  color: var(--ivory-faint);
+  opacity: 0;
+  transition: opacity 400ms 200ms;
+}
+
+.photo-viewer.is-open .photo-viewer__counter {
+  opacity: 1;
+}
+
+.photo-viewer__counter b {
+  font-weight: 400;
+  color: var(--gold);
+}
+
+.photo-viewer__counter i {
+  width: 18px;
+  height: 1px;
+  background: var(--gold-dim);
+}
+
+/* 左右翻页 */
+.photo-viewer__nav {
+  position: absolute;
+  top: 50%;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  transform: translateY(-50%);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--ivory-soft);
+  background: rgba(5, 14, 10, 0.3);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  opacity: 0;
+  transition: opacity 400ms 200ms, color 200ms, border-color 200ms, transform 300ms var(--ease-out);
+}
+
+.photo-viewer.is-open .photo-viewer__nav {
+  opacity: 1;
+}
+
+.photo-viewer__nav--prev { left: max(22px, env(safe-area-inset-left)); }
+.photo-viewer__nav--next { right: max(22px, env(safe-area-inset-right)); }
+
+.photo-viewer__nav:hover {
+  color: var(--gold-bright);
+  border-color: var(--gold-dim);
+}
+
+.photo-viewer__nav--prev:hover { transform: translateY(-50%) translateX(-3px); }
+.photo-viewer__nav--next:hover { transform: translateY(-50%) translateX(3px); }
+
+.photo-viewer__nav svg {
+  width: 18px;
+  height: 18px;
+}
+
 .photo-viewer__hint {
   position: absolute;
   bottom: max(28px, env(safe-area-inset-bottom));
@@ -1414,6 +1563,14 @@ textarea:focus {
   width: 17px;
   height: 1px;
   background: linear-gradient(90deg, transparent, var(--gold-dim));
+}
+
+.photo-viewer__hint b {
+  font-weight: 300;
+}
+
+.photo-viewer__hint .hint-touch {
+  display: none;
 }
 
 .photo-viewer__close {
@@ -1868,6 +2025,160 @@ textarea:focus {
   text-shadow: 0 0 11px rgba(255, 216, 139, 0.45);
 }
 
+/* ---------- 点亮演出 ---------- */
+.show-btn {
+  position: absolute;
+  right: max(28px, env(safe-area-inset-right));
+  bottom: calc(max(30px, env(safe-area-inset-bottom)) + 44px);
+  z-index: 18;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(5, 14, 10, 0.42);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--ivory-soft);
+  font-family: var(--serif-zh);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  transition: color 240ms var(--ease-soft), border-color 240ms var(--ease-soft), transform 240ms var(--ease-soft);
+}
+
+.show-btn span {
+  color: var(--gold-bright);
+  font-size: 11px;
+}
+
+.show-btn:hover {
+  color: var(--gold-bright);
+  border-color: var(--gold-dim);
+  transform: translateY(-1px);
+}
+
+.show-btn:active {
+  transform: scale(0.96);
+}
+
+@media (max-width: 720px) {
+  .show-btn {
+    right: 14px;
+    bottom: 128px;
+    padding: 7px 12px 7px 10px;
+    font-size: 9.5px;
+  }
+}
+
+/* ---------- 配色主题切换 ---------- */
+.theme-btn {
+  position: absolute;
+  right: max(28px, env(safe-area-inset-right));
+  bottom: max(30px, env(safe-area-inset-bottom));
+  z-index: 18;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(5, 14, 10, 0.42);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--ivory-soft);
+  font-family: var(--serif-zh);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  transition: color 240ms var(--ease-soft), border-color 240ms var(--ease-soft), transform 240ms var(--ease-soft);
+}
+
+.theme-btn:hover {
+  color: var(--gold-bright);
+  border-color: var(--gold-dim);
+  transform: translateY(-1px);
+}
+
+.theme-btn:active {
+  transform: scale(0.96);
+}
+
+.theme-btn__dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.theme-btn__dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.55;
+}
+
+.theme-btn__dots i:nth-child(1) { opacity: 0.35; }
+.theme-btn__dots i:nth-child(3) { opacity: 0.8; }
+
+@media (max-width: 720px) {
+  .theme-btn {
+    right: 14px;
+    bottom: 86px;
+    padding: 7px 12px 7px 10px;
+    font-size: 9.5px;
+  }
+}
+
+/* ---------- 照片加载进度 ---------- */
+.photo-loading {
+  position: absolute;
+  left: 50%;
+  bottom: 158px;
+  z-index: 89;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(5, 15, 11, 0.7);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  color: var(--ivory-soft);
+  font-family: var(--serif-zh);
+  font-size: 9.5px;
+  letter-spacing: 0.11em;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 8px);
+  transition: opacity 320ms var(--ease-soft), transform 420ms var(--ease-out), visibility 320ms;
+  pointer-events: none;
+}
+
+.photo-loading.is-on {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.photo-loading__spin {
+  width: 11px;
+  height: 11px;
+  border: 1px solid rgba(255, 226, 170, 0.28);
+  border-top-color: var(--gold-bright);
+  border-radius: 50%;
+  animation: photoSpin 0.9s linear infinite;
+}
+
+@keyframes photoSpin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 720px) {
+  .photo-loading {
+    bottom: 140px;
+  }
+}
+
 .noscript {
   position: fixed;
   inset: 0;
@@ -1999,17 +2310,23 @@ textarea:focus {
   }
 
   .top-actions {
-    height: 40px;
+    height: 38px;
     padding: 3px;
+    gap: 0;   /* 多了一个声音按钮，窄屏要收紧才放得下 */
   }
 
   .icon-btn {
-    width: 32px;
-    height: 32px;
+    width: 30px;
+    height: 30px;
   }
 
   .icon-btn--wide {
-    padding: 0 9px;
+    padding: 0 7px;
+  }
+
+  .icon-btn svg {
+    width: 17px;
+    height: 17px;
   }
 
   .icon-btn--wide span {
@@ -2231,6 +2548,23 @@ textarea:focus {
     right: 16px;
     width: 34px;
     height: 34px;
+  }
+
+  /* 窄屏没有地方放左右箭头，改用滑动翻页 */
+  .photo-viewer__nav {
+    display: none;
+  }
+
+  .photo-viewer__hint .hint-desktop {
+    display: none;
+  }
+
+  .photo-viewer__hint .hint-touch {
+    display: inline;
+  }
+
+  .photo-viewer__counter {
+    top: max(26px, env(safe-area-inset-top));
   }
 
   .photo-viewer__orbit {
@@ -2687,12 +3021,27 @@ textarea:focus {
 
 /* 小屏：题字缩小并上移，编辑弹窗仍可用 */
 @media (max-width: 720px) {
+  /* 竖屏没有「左侧」可用：原来 top:34% 正好压在树身上半段。
+     改成紧贴顶栏下方的一枚紧凑题字牌（隐藏副标题与落款行），
+     既保住「To: xxx」的入口，又不遮挡圣诞树本体。 */
   #dedication {
-    left: 16px;
-    top: 34%;
-    padding: 15px 18px 13px;
+    left: 14px;
+    top: 118px;
+    /* 桌面态靠 translateY(-50%) 做垂直居中，动画的 forwards 帧也锁着这个值；
+       这里改成顶对齐，必须同时把 transform 和入场动画一起换掉。 */
+    transform: none;
+    animation-name: dedicateInMobile;
+    padding: 9px 13px 8px;
+    border-radius: 3px 15px 3px 15px;
   }
-  .dedication { max-width: 46vw; }
+  @keyframes dedicateInMobile {
+    from { opacity: 0; transform: translateY(-10px) translateX(-12px); filter: blur(6px); }
+    to { opacity: 1; transform: translateY(0) translateX(0); filter: blur(0); }
+  }
+  .dedication { max-width: 62vw; }
+  .dedication__label,
+  .dedication__foot { display: none; }
+  .dedication__line { margin: 6px 0 0; }
   .dedication__edit { opacity: 1; }
 }
 

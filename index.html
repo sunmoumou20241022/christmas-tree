@@ -12,8 +12,7 @@
 {
   "imports": {
     "three": "./vendor/three/three.module.js",
-    "three/addons/controls/OrbitControls.js": "./vendor/three/OrbitControls.js",
-    "three/addons/environments/RoomEnvironment.js": "./vendor/three/RoomEnvironment.js"
+    "three/addons/controls/OrbitControls.js": "./vendor/three/OrbitControls.js"
   }
 }
 </script>
@@ -53,6 +52,14 @@
         </svg>
         <svg class="icon-contract" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
           <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="sound-btn" title="声音" aria-label="声音开关" aria-pressed="true">
+        <svg class="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9.5h3L12 5v14l-5-4.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/>
+        </svg>
+        <svg class="icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9.5h3L12 5v14l-5-4.5H4z"/><path d="M16 9.5l4.5 5M20.5 9.5l-4.5 5"/>
         </svg>
       </button>
       <span class="action-rule"></span>
@@ -141,6 +148,17 @@
         </svg>
       </span>
       <span class="gesture-item__copy"><b>旋掌转动</b><small>顺逆时针转树</small></span>
+    </div>
+    <div class="gesture-item" data-gesture="point">
+      <span class="gesture-item__icon">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M13 17V6.5a2 2 0 014 0V15"/>
+          <path d="M17 15.5a2 2 0 014 0V17"/>
+          <path d="M21 17a2 2 0 014 0v3.5c0 4.5-3 7.5-7.5 7.5h-1.5C12 28 9.5 25.5 9 22l-2.5-3a2 2 0 013.2-2.4L13 19"/>
+          <path d="M25 7.5l3-3M27 12h3.5M22.5 4.5V2" stroke-width="1.1"/>
+        </svg>
+      </span>
+      <span class="gesture-item__copy"><b>指尖牵引</b><small>食指伸出 · 捏合悬浮</small></span>
     </div>
     <div class="gesture-item" data-gesture="ok">
       <span class="gesture-item__icon">
@@ -274,11 +292,24 @@
 
       <div class="photo-viewer__caption">
         <p>A moment to keep</p>
-        <h2 id="viewer-title">圣诞回忆</h2>
+        <div class="photo-viewer__title">
+          <h2 id="viewer-title" title="点击修改这行字">圣诞回忆</h2>
+          <button class="photo-viewer__edit" id="viewer-edit" type="button" aria-label="修改标题" title="修改标题">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>
+          </button>
+          <input class="photo-viewer__title-input" id="viewer-title-input" type="text" maxlength="40" hidden aria-label="照片标题">
+        </div>
         <p id="viewer-desc">有些光，只想与你一起收藏。</p>
       </div>
     </div>
-    <div class="photo-viewer__hint"><span></span>回忆会自己收起 · 3 秒后回到星光里<span></span></div>
+    <div class="photo-viewer__counter"><b id="viewer-index">01</b><i></i><span id="viewer-total">01</span></div>
+    <button class="photo-viewer__nav photo-viewer__nav--prev" id="viewer-prev" type="button" aria-label="上一张">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <button class="photo-viewer__nav photo-viewer__nav--next" id="viewer-next" type="button" aria-label="下一张">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <div class="photo-viewer__hint"><span></span><b class="hint-desktop">← → 翻页 · 点标题可以改字 · Esc 收起</b><b class="hint-touch">左右滑动翻页 · 点标题可以改字</b><span></span></div>
     <button class="photo-viewer__close" id="viewer-close" aria-label="关闭">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
@@ -289,6 +320,23 @@
     <div class="wish-quote__ornament"><span></span><i>✦</i><span></span></div>
     <p class="wish-quote__text" id="wish-quote-text"></p>
     <div class="wish-quote__en" id="wish-quote-en"></div>
+  </div>
+
+  <!-- ============ 点亮演出 ============ -->
+  <button class="show-btn" id="show-btn" type="button" title="点亮演出（S）" aria-label="播放点亮演出">
+    <span aria-hidden="true">✦</span> 演出
+  </button>
+
+  <!-- ============ 配色主题切换 ============ -->
+  <button class="theme-btn" id="theme-btn" type="button" title="切换配色（T）" aria-label="切换配色主题">
+    <span class="theme-btn__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span id="theme-name">鎏金</span>
+  </button>
+
+  <!-- ============ 照片加载进度 ============ -->
+  <div class="photo-loading" id="photo-loading" role="status" aria-live="polite">
+    <i class="photo-loading__spin"></i>
+    <span id="photo-loading-text">正在挂上照片…</span>
   </div>
 
   <!-- ============ Toast ============ -->

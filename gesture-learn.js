@@ -306,7 +306,10 @@ function loadNN() {
 /* ============================================================
    五、配置 + 统一预测入口
    ============================================================ */
-export const config = { engine: "knn", takeover: false, captureLabel: "point", continuous: false, showPanel: true, previewMode: false };
+// showPanel 默认必须是 false：训练面板是给「识别不准」时用的进阶工具，
+// 原来默认展开，结果一进页面右侧就被它占掉（手机上盖住大半个屏幕和整棵树），
+// 而 README 里写的是点「训练师」才打开。用户点过一次后会被记进 LS_CFG 保持。
+export const config = { engine: "knn", takeover: false, captureLabel: "point", continuous: false, showPanel: false, previewMode: false };
 function loadCfg() {
   try { Object.assign(config, JSON.parse(localStorage.getItem(LS_CFG) || "{}")); } catch (e) {}
 }
@@ -600,6 +603,9 @@ export function initTrainer() {
   window.addEventListener("keydown", (e) => {
     if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
     if (config.previewMode) return;  // 纯预览模式：不抢数字键，避免误采集
+    // 面板没打开时数字键不该有任何副作用 —— 否则随手按个 1~6 就会往记忆库里
+    // 塞一条看不见的样本，把模型悄悄污染掉。README 里的流程也是「先开训练师」。
+    if (!config.showPanel) return;
     const n = parseInt(e.key, 10);
     if (n >= 1 && n <= CLASSES.length) {
       config.captureLabel = CLASSES[n - 1].key;

@@ -11,6 +11,7 @@ export const gesture = {
   spread: 0,            // 0=聚合成树 … 1=完全散开（平滑插值后的目标）
   scale: 1,             // 由双手间距 / 张合度推导的整体缩放
   spin: 0,              // 手掌顺逆时针旋转角速度（rad/s），驱动树体旋转
+  spinActive: false,    // 是否判定为「正在旋掌」（已过死区且未被指向类手势抑制）
   palmAngle: null,      // 主手掌朝向角（弧度），用于计算旋转
   pinch: false,         // 拇指+食指捏合（保持散开）
   point: false,         // 仅食指伸出（指尖牵引星光）

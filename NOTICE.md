@@ -10,7 +10,7 @@
 - **主页**：https://threejs.org/
 - **许可证全文**：https://github.com/mrdoob/three.js/blob/master/LICENSE
 
-本项目使用了 `three.module.js`、`OrbitControls.js`、`RoomEnvironment.js`。
+本项目使用了 `three.module.js`、`OrbitControls.js`。
 
 ## MediaPipe Tasks Vision
 

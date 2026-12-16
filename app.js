@@ -1,7 +1,8 @@
 // ============================================================
 // app.js — MediaPipe 手势识别 + 全部 UI 交互
 // ============================================================
-import { bootScene, addPhoto, removePhoto, getScreenPhotos, highlightPhoto, pulsePhoto } from "./main.js";
+import { bootScene, prebootScene, addPhoto, removePhoto, highlightPhoto, quality, playEntrance, nextTheme, getTheme, launchFireworks, startShow } from "./main.js";
+import { startAmbient, sfx, isMuted, setMuted } from "./audio.js";
 import { HandLandmarker, FilesetResolver } from "./vendor/mediapipe/vision_bundle.mjs";
 import { gesture, photos, bus } from "./store.js";
 import { recognize, applyTakeover, updateTrainer, initTrainer, showTrainer, resetRecognition, setPreviewMode, togglePreviewMode, config as learnConfig } from "./gesture-learn.js";
@@ -33,6 +34,10 @@ const els = {
   gestureDock: $("gesture-dock"),
   trail: $("trail-canvas"),
   fullscreen: $("fullscreen-btn"),
+  soundBtn: $("sound-btn"),
+  themeBtn: $("theme-btn"),
+  showBtn: $("show-btn"),
+  themeName: $("theme-name"),
   memoryBtn: $("memory-btn"),
   memoryPanel: $("memory-panel"),
   memoryScrim: $("panel-scrim"),
@@ -47,11 +52,19 @@ const els = {
   viewerCard: $("viewer-card"),
   viewerImage: $("focus-image"),
   viewerTitle: $("viewer-title"),
+  viewerTitleInput: $("viewer-title-input"),
+  viewerEdit: $("viewer-edit"),
   viewerDesc: $("viewer-desc"),
   viewerClose: $("viewer-close"),
+  viewerPrev: $("viewer-prev"),
+  viewerNext: $("viewer-next"),
+  viewerIndex: $("viewer-index"),
+  viewerTotal: $("viewer-total"),
   toast: $("toast"),
   toastText: $("toast-text"),
   toastStar: $("toast-star"),
+  photoLoading: $("photo-loading"),
+  photoLoadingText: $("photo-loading-text"),
   dedicationName: $("dedication-name"),
   dedicationFoot: $("dedication-foot"),
   dedicationEdit: $("dedication-edit"),
@@ -92,7 +105,7 @@ const pinchSince = [0, 0];
 const pointSince = [0, 0];
 const okSince = [0, 0];
 let viewerState = { open: false, id: null, anim: null, capAnim: null, closeAnim: null };
-let viewerAutoCloseTimer = null;
+let viewerEditing = false;
 
 // OK 文案展示状态
 let wishAnimating = false;
@@ -117,12 +130,12 @@ const dist2 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const now = () => performance.now();
 
 /**
- * 一键重置所有手势识别状态。
- * 快速切换手势时，迟滞状态 / 冷却 / 边沿检测可能卡在旧手势上，
- * 以前只能把手移出摄像头框再放进来触发「无手分支」来清零。
- * 现在按 R 直接瞬时清干净，下一帧立刻按新手势重新判定。
+ * 清空规则层的全部迟滞 / 冷却 / 边沿状态。
+ * 快速切换手势时这些状态可能卡在旧手势上，以前只能把手移出摄像头框
+ * 再放进来触发「无手分支」来清零。按 R（或训练面板的「重置识别」）直接
+ * 瞬时清干净，下一帧立刻按新手势重新判定。
  */
-function resetGestureState() {
+function clearRuleState() {
   pinchStates[0] = pinchStates[1] = false;
   pointStates[0] = pointStates[1] = false;
   okStates[0] = okStates[1] = false;
@@ -134,6 +147,10 @@ function resetGestureState() {
   lastPalmAngle = null;
   lastPalmAngleTime = 0;
   smoothSpin = 0;
+}
+
+function resetGestureState() {
+  clearRuleState();
   smoothOpenness = 0;
   resetRecognition();           // 清 ML 侧预测/保持/边沿
   showToast("识别状态已重置 · 请重新摆手势", 1500);
@@ -178,19 +195,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 // 训练面板的「重置识别」按钮 → 清规则层迟滞状态（ML 侧已由面板清）
-bus.on("ui:reset-gesture", () => {
-  pinchStates[0] = pinchStates[1] = false;
-  pointStates[0] = pointStates[1] = false;
-  okStates[0] = okStates[1] = false;
-  pinchSince[0] = pinchSince[1] = 0;
-  pointSince[0] = pointSince[1] = 0;
-  okSince[0] = okSince[1] = 0;
-  okPrev = false;
-  okCooldownUntil = 0;
-  lastPalmAngle = null;
-  lastPalmAngleTime = 0;
-  smoothSpin = 0;
-});
+bus.on("ui:reset-gesture", clearRuleState);
 function renderDebug(text) {
   if (!debugOn) return;
   ensureDebugPanel().textContent = text;
@@ -496,7 +501,12 @@ function updateGesture(results) {
   smoothOpenness += (rawOpenness - smoothOpenness) * 0.32;
   gesture.openness = smoothOpenness;
   const okNow = hs.some(h => h.ok);
-  gesture.pinch = hs.some(h => h.pinch) && !okNow;
+  const pinchNow = hs.some(h => h.pinch) && !okNow;
+  // 捏合「抓」一张照片到眼前（对标头部项目的 pinch-to-grab）：只在捏合刚成立时触发一次
+  if (pinchNow && !gesture.pinch && !viewerState.open && photos.length) {
+    openViewer(photos[Math.floor(Math.random() * photos.length)]);
+  }
+  gesture.pinch = pinchNow;
   gesture.point = hs.some(h => h.point) && !okNow;
   gesture.ok = okNow;
 
@@ -564,7 +574,12 @@ function updateGesture(results) {
   gesture.pointY = pointer.index.y;
   gesture.pinchX = mx(pincer.pinchPoint);
   gesture.pinchY = pincer.pinchPoint.y;
-  gesture.palmX = mx(pointer.palm.x);
+  // mx 接收的是「点对象」而不是坐标数值：原来写成 mx(pointer.palm.x) 相当于
+  // 取 (0.52).x → undefined，于是 palmX 恒为 NaN。NaN 进到 palmPath 之后，
+  // drawTrail 的 createRadialGradient 会抛「non-finite」异常，而它位于检测循环
+  // 的中段 —— 结果是手一出现（约 3 帧、轨迹攒够 3 个点）整个手势循环就死掉，
+  // HUD / 骨架 / 训练面板 / OK 文案全部不再更新。
+  gesture.palmX = mx(pointer.palm);
   gesture.palmY = pointer.palm.y;
 
   // 双手：手掌间距 → 整体缩放；单手：张合度 → 轻微缩放（均平滑）
@@ -602,6 +617,8 @@ function updateGesture(results) {
     lines.push(`→ 模式 ${gesture.mode}  指${gesture.point ? "✓" : "✗"} OK${gesture.ok ? "✓" : "✗"} 旋${gesture.spin.toFixed(2)}`);
     lines.push(`OK: 中无小三指>0.52 + 拇指食指成圈`);
     lines.push(`指: 弯>145° 伸距>1.22`);
+    lines.push(`画质 ${quality.name}${quality.auto ? "(自动)" : "(锁定)"} · ${quality.particles} 粒子 · DPR ${quality.dpr}` +
+      (quality.fps ? ` · ${quality.fps.toFixed(0)}fps` : ""));
     renderDebug(lines.join("\n"));
   }
 
@@ -647,6 +664,9 @@ function drawOverlay(landmarksList) {
   });
 }
 
+/** 轨迹画布是否还有内容（画布被重分配或刚画过东西时为 true）。 */
+let trailDirty = false;
+
 function resizeTrail() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   els.trail.width = Math.floor(window.innerWidth * dpr);
@@ -654,17 +674,44 @@ function resizeTrail() {
   els.trail.style.width = window.innerWidth + "px";
   els.trail.style.height = window.innerHeight + "px";
   trailCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  trailDirty = true;   // 画布被重置成透明，之后需要补一次清屏标记
 }
-window.addEventListener("resize", resizeTrail);
+// 拖动窗口时 resize 每帧触发多次，每次都重新分配整块全屏画布；
+// 合并到下一帧执行，拖拽过程只剩最后一次真实分配。
+let trailResizePending = 0;
+window.addEventListener("resize", () => {
+  if (trailResizePending) return;
+  trailResizePending = requestAnimationFrame(() => {
+    trailResizePending = 0;
+    resizeTrail();
+  });
+});
 resizeTrail();
 
-// 全屏视觉：手掌轨迹 + 手部骨架 + 食指指尖准星（镜像坐标，与用户视角一致）
+// 准星十字刻度：原来是每帧新建一个数组字面量，这里提到模块级复用
+const CROSSHAIR_TICKS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+/**
+ * 全屏视觉：手掌轨迹 + 手部骨架 + 食指指尖准星（镜像坐标，与用户视角一致）。
+ * 画布是整屏尺寸的，清屏本身就是一次全屏填充；没有内容可画时直接跳过，
+ * 画布干净后再也不碰 —— 无摄像头时原来每帧都在空清一块全屏画布。
+ */
 function drawTrail() {
+  const path = gesture.palmPath;
+  const skeletonOn = trackingVisible && currentLandmarks.length > 0;
+  if (path.length < 3 && !skeletonOn) {
+    if (trailDirty) {
+      trailCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      trailDirty = false;
+    }
+    return;
+  }
+  trailDirty = true;
+
   const W = window.innerWidth, H = window.innerHeight;
   trailCtx.clearRect(0, 0, W, H);
 
   // —— 手掌运动轨迹 ——
-  const path = gesture.palmPath;
   if (path.length >= 3) {
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1], b = path[i];
@@ -689,7 +736,7 @@ function drawTrail() {
     trailCtx.fill();
   }
 
-  if (!trackingVisible || !currentLandmarks.length) return;
+  if (!skeletonOn) return;
 
   // media landmark 是摄像头原始坐标（未镜像）；屏幕坐标需 x → 1-x
   const sx = (p) => (1 - p.x) * W;
@@ -754,15 +801,10 @@ function drawTrail() {
     // 十字刻度
     trailCtx.strokeStyle = ringColor + "0.8)";
     trailCtx.lineWidth = 1.6;
-    for (const [x1, y1, x2, y2] of [
-      [ix - baseR - 9, iy, ix - baseR + 1, iy],
-      [ix + baseR - 1, iy, ix + baseR + 9, iy],
-      [ix, iy - baseR - 9, ix, iy - baseR + 1],
-      [ix, iy + baseR - 1, ix, iy + baseR + 9],
-    ]) {
+    for (const [ux, uy] of CROSSHAIR_TICKS) {
       trailCtx.beginPath();
-      trailCtx.moveTo(x1, y1);
-      trailCtx.lineTo(x2, y2);
+      trailCtx.moveTo(ix + ux * (baseR + 9), iy + uy * (baseR + 9));
+      trailCtx.lineTo(ix + ux * (baseR - 1), iy + uy * (baseR - 1));
       trailCtx.stroke();
     }
     // 中心光点
@@ -779,6 +821,11 @@ function drawTrail() {
 /* ============================================================
    五、UI 状态更新
    ============================================================ */
+// 这个函数每帧（开着摄像头时每秒 30~60 次）都会被调用。原来每帧都写一遍
+// textContent / classList / style，其中大部分帧的值和上一帧完全一样 ——
+// 每次写入都会让浏览器标记样式与布局失效。缓存上次的值，只在真的变了才写。
+const hud = { title: null, sub: null, meter: null, dockMode: null, hands: null, present: null };
+
 function updateHUD() {
   const label = {
     idle: ["等待手势", "张开手掌，让树在光里舒展", 0.15],
@@ -790,24 +837,34 @@ function updateHUD() {
     ok: ["OK · 心愿", "星光四散，一句只给你的话", 1],
   }[gesture.mode] || ["等待手势", "", 0.2];
 
-  els.gestureTitle.textContent = label[0];
-  els.gestureSub.textContent = label[1];
-  els.gestureMeter.style.transform = `scaleX(${clamp(label[2], 0.08, 1)})`;
+  if (label[0] !== hud.title) { els.gestureTitle.textContent = label[0]; hud.title = label[0]; }
+  if (label[1] !== hud.sub) { els.gestureSub.textContent = label[1]; hud.sub = label[1]; }
+  // 量化到千分位：避免亚像素级抖动每帧触发一次合成层更新
+  const meter = Math.round(clamp(label[2], 0.08, 1) * 1000) / 1000;
+  if (meter !== hud.meter) { els.gestureMeter.style.transform = `scaleX(${meter})`; hud.meter = meter; }
 
   const dockMode = gesture.mode === "pinch" ? "point" : gesture.mode;
-  els.gestureDock.querySelectorAll(".gesture-item").forEach(item => {
-    item.classList.toggle("is-active", item.dataset.gesture === dockMode);
-  });
+  if (dockMode !== hud.dockMode) {
+    els.gestureDock.querySelectorAll(".gesture-item").forEach(item => {
+      item.classList.toggle("is-active", item.dataset.gesture === dockMode);
+    });
+    hud.dockMode = dockMode;
+  }
 
-  els.handCount.textContent = gesture.handCount + " / 2";
-  els.cameraPanel.classList.toggle("is-tracking", gesture.handPresent);
-  els.videoPlaceholder.style.opacity = gesture.handPresent ? "0" : "1";
+  if (gesture.handCount !== hud.hands) { els.handCount.textContent = gesture.handCount + " / 2"; hud.hands = gesture.handCount; }
+  if (gesture.handPresent !== hud.present) {
+    els.cameraPanel.classList.toggle("is-tracking", gesture.handPresent);
+    els.videoPlaceholder.style.opacity = gesture.handPresent ? "0" : "1";
+    hud.present = gesture.handPresent;
+  }
 }
 
 /* ============================================================
    六、照片查看器常量
    ============================================================ */
-const VIEWER_SHOW_MS = 3000;   // 大图展示多久后自动关闭
+// 相框按片子的真实宽高比显示（和树上的相框同一个裁剪规则），只在合理区间内浮动
+const VIEWER_ASPECT_MIN = 0.62;
+const VIEWER_ASPECT_MAX = 1.62;
 
 /* ============================================================
    六·五、OK 手势 —— 粒子四散 + 中央随机文案
@@ -837,6 +894,7 @@ const WISHES = [
 ];
 
 function showWishQuote() {
+  launchFireworks(3);
   if (wishAnimating) return;
   let i = Math.floor(Math.random() * WISHES.length);
   if (i === lastWishIndex) i = (i + 1) % WISHES.length;  // 避免连续重复
@@ -921,37 +979,100 @@ const VIEWER_ENTRANCES = [
   ], { duration: 980, easing: "cubic-bezier(0.22,1,0.36,1)", fill: "forwards" }),
 ];
 
+/** 相框按片子的真实宽高比摆尺寸：先量可用空间再反推宽度，保证整张都在屏内 */
+function layoutViewerCard(rec) {
+  const f = rec?._obj?.frame;
+  const raw = Number(f?.naturalAspect) > 0 ? Number(f.naturalAspect) : Number(f?.aspect);
+  const a = Math.min(VIEWER_ASPECT_MAX, Math.max(VIEWER_ASPECT_MIN, raw > 0 ? raw : 0.75));
+  const maxW = Math.min(window.innerWidth * 0.78, 360);
+  const maxH = window.innerHeight * 0.56;
+  els.viewerCard.style.width = Math.round(Math.min(maxW, maxH * a)) + "px";
+  els.viewerCard.style.aspectRatio = String(a);
+}
+
+/** 标题 + 页码 + 翻页按钮的可用性 */
+function updateViewerMeta(rec) {
+  const i = photos.indexOf(rec);
+  els.viewerTitle.textContent = rec.caption || "圣诞回忆";
+  els.viewerIndex.textContent = String(i < 0 ? 1 : i + 1).padStart(2, "0");
+  els.viewerTotal.textContent = String(Math.max(1, photos.length)).padStart(2, "0");
+  const single = photos.length < 2;
+  els.viewerPrev.hidden = single;
+  els.viewerNext.hidden = single;
+}
+
+/** 预取相邻两张，翻页时不等解码 */
+function preloadNeighbours(rec) {
+  const i = photos.indexOf(rec);
+  const n = photos.length;
+  if (i < 0 || n < 2) return;
+  for (const j of [(i + 1) % n, (i - 1 + n) % n]) {
+    const src = photos[j]?.src;
+    // data: 可能有好几 MB，预取反而占内存
+    if (src && !src.startsWith("data:")) { const im = new Image(); im.src = src; }
+  }
+}
+
+/**
+ * 显示某张照片。dir=0 走完整的入场动效（每张照片不同），dir=±1 是翻页，
+ * 用一个短促的横向滑入 —— 翻页时再播一遍 900ms 的花式入场会很晕。
+ */
+function showViewer(rec, dir = 0) {
+  if (!rec) return;
+  // 先把正在改的标题落盘 —— 否则 viewerState.id 一换，旧文字会写到新照片上
+  if (viewerEditing) endCaptionEdit(true);
+  const first = !viewerState.open;
+  if (first) sfx("open");
+  const prevId = viewerState.id;
+  if (first) {
+    els.viewer.classList.add("is-open");
+    root.classList.add("viewer-open");
+  }
+  viewerState.anim?.cancel?.();
+  viewerState.capAnim?.cancel?.();
+  viewerState.closeAnim?.cancel?.();
+  viewerState = { open: true, id: rec.id, anim: null, capAnim: null, closeAnim: null };
+  if (prevId !== null && prevId !== rec.id) highlightPhoto(prevId, false);
+
+  els.viewerImage.src = rec.src;
+  els.viewerDesc.textContent = "有些光，只想与你一起收藏。";
+  layoutViewerCard(rec);
+  updateViewerMeta(rec);
+  highlightPhoto(rec.id, true);
+  preloadNeighbours(rec);
+
+  if (first || dir === 0) {
+    viewerState.anim = VIEWER_ENTRANCES[rec.id % VIEWER_ENTRANCES.length](els.viewerCard);
+    viewerState.capAnim = els.viewerCard.parentElement.querySelector(".photo-viewer__caption").animate([
+      { opacity: 0, transform: "translateY(16px)" },
+      { opacity: 1, transform: "translateY(0)" },
+    ], { duration: 800, delay: 260, easing: "cubic-bezier(0.16,1,0.3,1)", fill: "forwards" });
+  } else {
+    const dx = dir > 0 ? 90 : -90;
+    viewerState.anim = els.viewerCard.animate([
+      { opacity: 0, transform: `translateX(${dx}px) scale(0.94)`, filter: "blur(8px)" },
+      { opacity: 1, transform: "translateX(0) scale(1)", filter: "blur(0)" },
+    ], { duration: 460, easing: "cubic-bezier(0.16,1,0.3,1)", fill: "forwards" });
+  }
+}
+
 function openViewer(rec) {
   if (!rec) return;
   if (viewerState.open && viewerState.id === rec.id) return;
-  closeViewer(true);
+  showViewer(rec, 0);
+}
 
-  els.viewerImage.src = rec.src;
-  els.viewerTitle.textContent = rec.caption || "圣诞回忆";
-  els.viewerDesc.textContent = "有些光，只想与你一起收藏。";
-  els.viewer.classList.add("is-open");
-  root.classList.add("viewer-open");
-
-  const style = rec.id % VIEWER_ENTRANCES.length;
-  viewerState.closeAnim?.cancel?.();
-  viewerState = { open: true, id: rec.id, anim: null, capAnim: null, closeAnim: null };
-  viewerState.anim = VIEWER_ENTRANCES[style](els.viewerCard);
-  viewerState.capAnim = els.viewerCard.parentElement.querySelector(".photo-viewer__caption").animate([
-    { opacity: 0, transform: "translateY(16px)" },
-    { opacity: 1, transform: "translateY(0)" },
-  ], { duration: 800, delay: 260, easing: "cubic-bezier(0.16,1,0.3,1)", fill: "forwards" });
-
-  highlightPhoto(rec.id, true);
-
-  // 展示后自动关闭，无需手动点
-  clearTimeout(viewerAutoCloseTimer);
-  viewerAutoCloseTimer = setTimeout(() => {
-    if (viewerState.open && viewerState.id === rec.id) closeViewer();
-  }, VIEWER_SHOW_MS);
+/** 翻页（首尾循环） */
+function stepViewer(dir) {
+  if (!viewerState.open || photos.length < 2) return;
+  const i = photos.findIndex(p => p.id === viewerState.id);
+  if (i < 0) return;
+  const next = photos[(i + dir + photos.length) % photos.length];
+  if (next) showViewer(next, dir);
 }
 
 function closeViewer(silent = false) {
-  clearTimeout(viewerAutoCloseTimer);
+  if (viewerEditing) endCaptionEdit(true);
   if (viewerState.open && !silent) {
     viewerState.closeAnim = els.viewerCard.animate([
       { opacity: 1, transform: "scale(1)" },
@@ -969,14 +1090,88 @@ function closeViewer(silent = false) {
   root.classList.remove("viewer-open");
 }
 
-// 手动关闭入口（键盘/无障碍），展示后也会自动关闭
+/* ---- 标题就地编辑 ---- */
+function beginCaptionEdit() {
+  if (!viewerState.open || viewerEditing) return;
+  const rec = photos.find(p => p.id === viewerState.id);
+  if (!rec) return;
+  viewerEditing = true;
+  els.viewerTitleInput.value = rec.caption || "";
+  els.viewerTitle.hidden = true;
+  els.viewerEdit.hidden = true;
+  els.viewerTitleInput.hidden = false;
+  els.viewerTitleInput.focus();
+  els.viewerTitleInput.select();
+}
+
+function endCaptionEdit(commit) {
+  if (!viewerEditing) return;
+  viewerEditing = false;
+  const rec = photos.find(p => p.id === viewerState.id);
+  const text = els.viewerTitleInput.value;
+  els.viewerTitleInput.hidden = true;
+  els.viewerTitle.hidden = false;
+  els.viewerEdit.hidden = false;
+  if (commit && rec) setPhotoCaption(rec.id, text);
+  if (rec) els.viewerTitle.textContent = rec.caption || "圣诞回忆";
+}
+
+// 点树上的照片 → 打开大图（main.js 的 raycast 命中后通过事件总线通知）
+bus.on("photo:open", (rec) => {
+  if (!rec) return;
+  closeMemory();
+  openViewer(rec);
+});
+
+// 关闭入口：按钮 / 背景 / Esc（Esc 见文件末尾的键盘快捷）
 els.viewerClose.addEventListener("click", () => closeViewer());
 els.viewer.querySelector(".photo-viewer__backdrop").addEventListener("click", () => closeViewer());
+els.viewerPrev.addEventListener("click", () => stepViewer(-1));
+els.viewerNext.addEventListener("click", () => stepViewer(1));
+els.viewerTitle.addEventListener("click", beginCaptionEdit);
+els.viewerEdit.addEventListener("click", beginCaptionEdit);
+els.viewerTitleInput.addEventListener("blur", () => endCaptionEdit(true));
+els.viewerTitleInput.addEventListener("keydown", (e) => {
+  e.stopPropagation();   // 编辑标题时不触发翻页 / 关闭
+  if (e.key === "Enter") { e.preventDefault(); endCaptionEdit(true); }
+  else if (e.key === "Escape") { e.preventDefault(); endCaptionEdit(false); }
+});
+
+// 键盘翻页
+document.addEventListener("keydown", (e) => {
+  if (!viewerState.open || viewerEditing) return;
+  if (e.key === "ArrowLeft") { e.preventDefault(); stepViewer(-1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); stepViewer(1); }
+});
+
+// 触屏滑动翻页
+let viewerSwipe = null;
+els.viewerCard.addEventListener("pointerdown", (e) => { viewerSwipe = { x: e.clientX, y: e.clientY }; });
+els.viewerCard.addEventListener("pointerup", (e) => {
+  if (!viewerSwipe) return;
+  const dx = e.clientX - viewerSwipe.x, dy = e.clientY - viewerSwipe.y;
+  viewerSwipe = null;
+  if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.4) stepViewer(dx < 0 ? 1 : -1);
+});
+els.viewerCard.addEventListener("pointercancel", () => { viewerSwipe = null; });
+
+// 窗口尺寸变化时重排相框（只在打开着的时候算）
+window.addEventListener("resize", () => {
+  if (!viewerState.open) return;
+  const rec = photos.find(p => p.id === viewerState.id);
+  if (rec) layoutViewerCard(rec);
+});
 
 /* ============================================================
    八、回忆面板（照片墙）
    ============================================================ */
+let memoryDirty = true;
 function renderMemory() {
+  els.memoryCount.textContent = String(photos.length).padStart(2, "0");
+  // 面板没打开时不建 DOM：每张卡片一个 <img>，24 张会把整批照片再下载一遍
+  // （实测首屏图片流量直接翻倍）。打开面板时再补渲染。
+  if (!els.memoryPanel.classList.contains("is-open")) { memoryDirty = true; return; }
+  memoryDirty = false;
   els.memoryList.innerHTML = "";
   photos.forEach((rec, i) => {
     const card = document.createElement("div");
@@ -1010,16 +1205,21 @@ function renderMemory() {
     card.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
     els.memoryList.appendChild(card);
   });
-  els.memoryCount.textContent = String(photos.length).padStart(2, "0");
 }
 bus.on("photo:added", renderMemory);
 bus.on("photo:removed", renderMemory);
+// 改标题：面板卡片和大图里的那行字都要跟着变
+bus.on("photo:caption", (rec) => {
+  renderMemory();
+  if (viewerState.open && viewerState.id === rec.id) els.viewerTitle.textContent = rec.caption || "圣诞回忆";
+});
 renderMemory();
 
 function openMemory() {
   els.memoryPanel.classList.add("is-open");
   els.memoryScrim.classList.add("is-open");
   root.classList.add("panel-open");
+  if (memoryDirty) renderMemory();   // 第一次打开（或期间照片有变动）时才真正建卡片
 }
 function closeMemory() {
   els.memoryPanel.classList.remove("is-open");
@@ -1037,7 +1237,9 @@ function addFiles(files) {
     if (!f.type.startsWith("image/")) continue;
     const reader = new FileReader();
     reader.onload = (e) => {
-      addPhoto(e.target.result, f.name.replace(/\.[^.]+$/, ""));
+      const src = e.target.result;
+      // 上传的照片同样走标题推导 + 覆盖持久化，和根目录扫描的路径保持一致
+      addPhoto(src, resolveCaption(src, f.name, photos.length), { key: src, file: f.name });
       n++;
       if (n === 1) showToast("回忆已落在树上 ✦");
     };
@@ -1066,8 +1268,8 @@ els.textAdd.addEventListener("click", () => {
   );
   if (!valid.length) { showToast("没识别到图片链接，请检查格式"); return; }
   valid.forEach((url, i) => {
-    const name = decodeURIComponent(url.split("/").pop() || "").replace(/\?.*/, "").replace(/\.[^.]+$/, "") || `回忆 ${i + 1}`;
-    addPhoto(url, name.slice(0, 12));
+    const file = decodeURIComponent(url.split("/").pop() || "").replace(/\?.*/, "");
+    addPhoto(url, resolveCaption(url, file, photos.length + i), { key: url, file });
   });
   els.textInput.value = "";
   showToast(`已从文档插入 ${valid.length} 张照片 ✦`);
@@ -1077,6 +1279,89 @@ els.textAdd.addEventListener("click", () => {
    九、开场 / 摄像头 / 全屏
    ============================================================ */
 function hideIntro() { els.intro.classList.add("is-leaving"); }
+
+/* ============================================================
+   照片标题（相框上那一行字）
+   ============================================================ */
+/**
+ * 从文件名推导一句像样的相框标题。
+ *
+ * 手机 / 微信导出的文件名基本不是给人看的：IMG_20261007_180528、
+ * mmexport1787124678475、inedit_1753208153310、UUID……直接印到相框上很难看。
+ * 但前三种都带着真实拍摄时间，挖出来就是一句有意义的「日期」：
+ *   - IMG_YYYYMMDD_HHMMSS[_BurstNN]  → 直接读日期
+ *   - mmexport<13位> / inedit_<13位>  → 微信导出，13 位是 epoch 毫秒
+ * 都认不出来时返回空串，由调用方决定兜底文案。
+ */
+function deriveCaption(file) {
+  const base = String(file || "").replace(/\.[^.]+$/, "");
+  let m;
+  if ((m = base.match(/^IMG_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})/))) {
+    const y = +m[1], mo = +m[2], d = +m[3];
+    if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) return `${y}.${m[2]}.${m[3]}`;
+  }
+  if ((m = base.match(/^(?:mmexport|inedit)[_-]?(\d{13})$/))) {
+    const t = new Date(+m[1]);
+    const y = t.getFullYear();
+    // 防止把明显的垃圾时间戳当成日期
+    if (!Number.isNaN(t.getTime()) && y >= 2000 && y <= 2100) {
+      return `${y}.${String(t.getMonth() + 1).padStart(2, "0")}.${String(t.getDate()).padStart(2, "0")}`;
+    }
+  }
+  return "";
+}
+
+/** 用户手动改过的标题存在这里（按 url / src 记），优先级最高 */
+const CAPTION_KEY = "xmas-photo-captions-v1";
+let captionOverrides = {};
+try { captionOverrides = JSON.parse(localStorage.getItem(CAPTION_KEY) || "{}") || {}; }
+catch (e) { captionOverrides = {}; }
+function saveCaptionOverrides() {
+  try { localStorage.setItem(CAPTION_KEY, JSON.stringify(captionOverrides)); } catch (e) {}
+}
+
+/** 某张照片最终显示的标题：手动改过 > 文件名推导 > 兜底序号 */
+function resolveCaption(key, file, index) {
+  const manual = captionOverrides[key];
+  if (typeof manual === "string" && manual.trim()) return manual.trim();
+  const derived = deriveCaption(file);
+  if (derived) return derived;
+  return `回忆 ${String(index + 1).padStart(2, "0")}`;
+}
+
+/** 改标题：写进 overrides 并刷新树上相框与面板 */
+function setPhotoCaption(id, text) {
+  const rec = photos.find(p => p.id === id);
+  if (!rec) return;
+  const clean = String(text || "").trim().slice(0, 40);
+  const key = rec.key || rec.src;
+  if (clean) captionOverrides[key] = clean; else delete captionOverrides[key];
+  saveCaptionOverrides();
+  rec.caption = clean || deriveCaption(rec.file || "") || "圣诞回忆";
+  // 相框重画失败不能连累 UI 更新（标题、面板都得先跟上）
+  try { rec._obj?.refreshCaption?.(); } catch (e) { console.warn("相框标题刷新失败", e); }
+  bus.emit("photo:caption", rec);
+}
+
+/* ---- 照片加载进度 + 失败兜底 ---- */
+const photoLoad = { total: 0, done: 0, failed: 0, active: false };
+function beginPhotoLoading(total) {
+  photoLoad.total = total; photoLoad.done = 0; photoLoad.failed = 0; photoLoad.active = true;
+  els.photoLoadingText.textContent = `正在挂上照片 0 / ${total}`;
+  els.photoLoading.classList.add("is-on");
+}
+bus.on("photo:loaded", ({ ok }) => {
+  // 批量加载时统一在末尾汇总；单独添加失败则立刻提示
+  if (!ok && !photoLoad.active) showToast("这张照片读取失败，已用占位框代替", 3600);
+  if (!photoLoad.active) return;
+  photoLoad.done++;
+  if (!ok) photoLoad.failed++;
+  els.photoLoadingText.textContent = `正在挂上照片 ${Math.min(photoLoad.done, photoLoad.total)} / ${photoLoad.total}`;
+  if (photoLoad.done < photoLoad.total) return;
+  photoLoad.active = false;
+  els.photoLoading.classList.remove("is-on");
+  if (photoLoad.failed) showToast(`${photoLoad.failed} 张照片读取失败，已用占位框代替`, 4200);
+});
 
 // 自动把项目根目录里的图片挂到树上（服务器 /api/photos 扫描）。
 // 只加载一次；用 url 去重，避免和用户通过面板上传的同名图重复。
@@ -1091,19 +1376,67 @@ async function loadLocalPhotos() {
     const list = Array.isArray(data.photos) ? data.photos : [];
     if (!list.length) return;
     const existing = new Set(photos.map(p => p.src));
-    let added = 0;
+    const queue = [];
     for (const item of list) {
       if (!item.url || existing.has(item.url)) continue;
-      const caption = item.name || `回忆 ${String(added + 1).padStart(2, "0")}`;
-      addPhoto(item.url, caption);
       existing.add(item.url);
-      added++;
+      queue.push(item);
     }
-    if (added) setTimeout(() => showToast(`已把 ${added} 张照片挂上树 ✦`, 2600), 500);
+    if (!queue.length) return;
+    beginPhotoLoading(queue.length);
+    perfMark("photos-start:" + queue.length);
+    // 分帧挂载：相邻两张至少隔约 30ms（60fps 下约两帧一张；机器慢时每帧一张，不拖长加载）。
+    // 二十多张相框一次性创建（画框绘制 + 布局重算 + 纹理上传）会把入场那几帧拉长到
+    // 几百毫秒；摊开后每帧只多花几毫秒，照片像被一张张挂上去。
+    let idx = 0, lastAdd = -1e9;
+    const step = () => {
+      if (idx >= queue.length) {
+        perfMark("photos-mounted");
+        setTimeout(() => showToast(`已把 ${queue.length} 张照片挂上树 ✦`, 2600), 500);
+        return;
+      }
+      const now = performance.now();
+      if (now - lastAdd >= 30) {
+        lastAdd = now;
+        const item = queue[idx++];
+        const file = item.file || item.name || "";
+        addPhoto(item.url, resolveCaption(item.url, file, photos.length), {
+          key: item.url,
+          file,
+        });
+      }
+      requestAnimationFrame(step);
+    };
+    step();
   } catch (e) {
     console.warn("本地照片加载失败", e);
   }
 }
+
+/* ---- 配色主题 ---- */
+if (els.themeName) els.themeName.textContent = getTheme().name;   // 恢复上次选的配色
+function cycleTheme() {
+  const t = nextTheme();
+  if (els.themeName) els.themeName.textContent = t.name;
+  launchFireworks(2);
+  sfx("click");
+}
+if (els.themeBtn) els.themeBtn.addEventListener("click", cycleTheme);
+if (els.showBtn) els.showBtn.addEventListener("click", () => { startShow(); sfx("ok"); });
+
+/* ---- 声音开关 ---- */
+function syncSoundButton() {
+  root.classList.toggle("is-muted", isMuted());
+  els.soundBtn.setAttribute("aria-pressed", String(!isMuted()));
+  els.soundBtn.title = isMuted() ? "开启声音" : "关闭声音";
+}
+syncSoundButton();
+els.soundBtn.addEventListener("click", () => {
+  const next = !isMuted();
+  setMuted(next);
+  syncSoundButton();
+  if (!next) { startAmbient(); sfx("click"); }
+});
 
 /* ---- 首次进入引导卡：让新用户一眼学会核心手势 + 找到净屏观赏入口 ---- */
 const WELCOME_SEEN_KEY = "xmas-welcome-seen-v1";
@@ -1113,6 +1446,7 @@ function showWelcomeOnce() {
   try { seen = localStorage.getItem(WELCOME_SEEN_KEY) === "1"; } catch (e) { /* 忽略 */ }
   if (seen || !els.welcomeCard) return;
   const reveal = () => {
+    perfMark("welcome-reveal");
     els.welcomeCard.classList.add("is-visible");
     // 14 秒后自动收起（用户仍可随时手动关）；看过一次就不再打扰
     welcomeTimer = setTimeout(dismissWelcome, 14000);
@@ -1127,14 +1461,27 @@ function dismissWelcome() {
 }
 if (els.welcomeClose) els.welcomeClose.addEventListener("click", dismissWelcome);
 
+const PERF_ON = /[?&]perf=1\b/.test(location.search);
+function perfMark(name) {
+  if (!PERF_ON) return;
+  (window.__perf || (window.__perf = [])).push({ name: "app:" + name, at: +performance.now().toFixed(0), ms: 0 });
+}
+
+let enteredOnce = false;
 function enterExperience(withCamera) {
+  enteredOnce = true;
+  perfMark("enter");
   hideIntro();
   bootScene();
+  perfMark("booted");
+  playEntrance();             // 镜头拉回 + 照片错峰挂上
+  setTimeout(startShow, 2600);   // 相机落位后自动播一次「点灯仪式」
+  if (!isMuted()) startAmbient();
   loadLocalPhotos();          // 根目录图片自动上树（无需手动删默认图/上传）
   root.classList.toggle("is-live", withCamera);
   els.cameraPanel.classList.toggle("is-visible", withCamera);
   els.cameraPanel.classList.toggle("is-collapsed", !withCamera);
-  setTimeout(() => { els.intro.style.display = "none"; }, 1000);
+  setTimeout(() => { els.intro.style.display = "none"; perfMark("intro-none"); }, 1000);
   showWelcomeOnce();
 }
 
@@ -1241,30 +1588,45 @@ function startLoop() {
       return;
     }
 
-    const landmarks = updateGesture(results);
+    // 识别与绘制整体包在 try 里：这里任何一处抛异常（比如某一帧关键点算出
+    // 非有限值）都会让本帧后半段全部跳过，而 rAF 回调是每帧重入的 —— 一次
+    // 异常就等于手势功能永久停摆。宁可这一帧不画，也不能让循环死掉。
+    try {
+      const landmarks = updateGesture(results);
 
-    // —— 机器学习识别：对主导手提取特征 → 预测 → 可选接管 ——
-    const learnLm = currentLandmarks[leadHandIdx] || currentLandmarks[0];
-    recognize(learnLm || null);
-    applyTakeover();
+      // —— 机器学习识别：对主导手提取特征 → 预测 → 可选接管 ——
+      const learnLm = currentLandmarks[leadHandIdx] || currentLandmarks[0];
+      recognize(learnLm || null);
+      applyTakeover();
 
-    drawOverlay(landmarks);
-    drawTrail();
-    updateHUD();
-    watchOkPulse();
-    updateTrainer(t);
+      drawOverlay(landmarks);
+      drawTrail();
+      updateHUD();
+      watchOkPulse();
+      updateTrainer(t);
+    } catch (e) {
+      console.error("手势帧处理异常（已跳过本帧）", e);
+    }
   }
   requestAnimationFrame(frame);
 }
 
-// 无摄像头时也保持轨迹画布干净
+// 无摄像头时也保持轨迹画布干净。drawTrail 现在在没有内容可画且画布已干净时
+// 会直接返回，所以这个循环几乎不做事，只负责在轨迹残留时补一次清屏。
 requestAnimationFrame(function idleDraw() {
   if (!loopRunning) drawTrail();
   requestAnimationFrame(idleDraw);
 });
 
-// 键盘快捷：Esc 关闭大图 / 面板
+// 键盘快捷：Esc 关闭大图 / 面板，T 切换配色
 document.addEventListener("keydown", (e) => {
+  if (e.key === "t" || e.key === "T" || e.key === "s" || e.key === "S") {
+    const tag = (e.target && e.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "t" || e.key === "T") cycleTheme();
+    else { startShow(); sfx("ok"); }
+    return;
+  }
   if (e.key !== "Escape") return;
   if (els.dedicationEditor.classList.contains("is-open")) closeDedicationEditor();
   else if (viewerState.open) closeViewer();
@@ -1273,3 +1635,17 @@ document.addEventListener("keydown", (e) => {
 });
 
 console.log("✅ 全部交互已绑定");
+
+/* ---- 后台预构建：入场遮罩还在时就把场景建好、着色器编好、预热帧跑完 ----
+   之前点「进入」之后才建 WebGL 上下文 + 编译着色器 + 首帧上传，第一帧要冻结
+   一秒多。现在页面加载完稍等片刻（让入场动画先播）就在后台做掉这些一次性开销，
+   用户点「进入」时只需启动循环、淡入即可。?nopreboot=1 可关掉做对比。 */
+if (!/[?&]nopreboot=1\b/.test(location.search)) {
+  const kick = () => {
+    if (enteredOnce) return;
+    perfMark("preboot-start");
+    try { prebootScene(); } catch (e) { console.warn("场景预构建失败", e); }
+  };
+  if (document.readyState === "complete") setTimeout(kick, 800);
+  else window.addEventListener("load", () => setTimeout(kick, 800), { once: true });
+}

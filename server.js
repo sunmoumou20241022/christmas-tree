@@ -21,6 +21,8 @@ const MIME = {
   ".tgz": "application/gzip",
 };
 const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]);
+// 仓库自带的图片不是「回忆」，不能被当成照片挂上树
+const SKIP_FILES = new Set(["preview.png"]);
 
 /** 扫描根目录里的图片，作为「自动上树」的照片列表 */
 function scanRootPhotos() {
@@ -30,15 +32,16 @@ function scanRootPhotos() {
   for (const name of names) {
     const ext = path.extname(name).toLowerCase();
     if (!IMAGE_EXT.has(ext)) continue;
+    if (SKIP_FILES.has(name.toLowerCase())) continue;
     const abs = path.join(ROOT, name);
     try {
       const st = fs.statSync(abs);
       if (!st.isFile()) continue;
-      const base = name.replace(/\.[^.]+$/, "");
-      // 哈希风格的长文件名不适合做相框标题，换成简短 label
-      const title = /^[0-9a-f]{16,}$/i.test(base) ? "" : base;
+      // 只回传原始文件名，标题（相框上的那行字）统一由前端 deriveCaption() 推导。
+      // 之前服务端在这里做了一半的判断（只挡纯十六进制哈希），结果
+      // mmexport1787124678475 / UUID 这类文件名会原样印到相框上。
       out.push({
-        name: title,
+        file: name.replace(/\.[^.]+$/, ""),
         url: "/" + encodeURIComponent(name),   // 中文文件名安全编码
         mtime: st.mtimeMs,
       });
@@ -73,13 +76,17 @@ const server = http.createServer((req, res) => {
   }
   const ext = path.extname(fp).toLowerCase();
   const ctype = MIME[ext] || "application/octet-stream";
+  // 图片是静态资源：相框贴图和面板缩略图会各自取一次同一张图，给个缓存期，
+  // 省掉重复传输（实测首屏图片流量能减一半）。改动图片后刷新两次即可生效。
+  const headers = { "Content-Type": ctype };
+  if (IMAGE_EXT.has(ext)) headers["Cache-Control"] = "public, max-age=3600";
   fs.readFile(fp, (err, data) => {
     if (err) {
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
       res.end("404 Not Found");
       return;
     }
-    res.writeHead(200, { "Content-Type": ctype });
+    res.writeHead(200, headers);
     res.end(data);
   });
 });
