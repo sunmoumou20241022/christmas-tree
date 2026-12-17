@@ -3333,7 +3333,7 @@ textarea:focus {
 .welcome-card {
   position: absolute;
   right: 26px;
-  bottom: 26px;
+  bottom: 100px;   /* 抬高到手势栏上方，8 项手势栏展开时也不会被卡片挡住最后几项 */
   z-index: 26;
   width: 316px;
   padding: 20px 20px 16px;
@@ -3421,4 +3421,21 @@ textarea:focus {
 
 @media (max-width: 720px) {
   .welcome-card { right: 12px; left: 12px; bottom: 108px; width: auto; }
+}
+
+/* ============================================================
+   扩展手势（8 项）：底部手势栏在窄屏上收紧，避免挤压换行
+   ============================================================ */
+.gesture-item__fx { display: inline; }
+
+@media (max-width: 1180px) {
+  .gesture-dock { max-width: calc(100% - 28px); }
+  .gesture-item { min-width: 0; padding: 9px 10px 9px 8px; gap: 7px; }
+  .gesture-item__copy small { display: none; }
+}
+
+@media (max-width: 720px) {
+  .gesture-item__fx { display: none; }
+  .gesture-item { padding: 6px 2px 7px; }
+  .gesture-item__copy b { font-size: 8px; letter-spacing: 0.01em; white-space: nowrap; }
 }

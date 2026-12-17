@@ -917,3 +917,69 @@ A/B 对照：`?nopreboot=1`（点进入才开始建）实测构建 114 ms + 预�
 | 四套主题 | 逐套截图 `theme-1/2/3.png` + 鎏金 | 雪地、雪人、松树、灯笼、栅栏、流星尾巴全部随主题换色，无冲突色 |
 | 控制台错误 | `errors --clear` 后完整走一轮 | 0 |
 | 语法 | `node --check main.js app.js` | 通过 |
+
+---
+
+## 十八、第十三轮：线上照片上树 + 三个新手势 + 圣诞老人雪橇
+
+用户反馈三件事：线上链接里树上没有照片；手势动作太少；场景略显单调。本轮分别对应「静态托管取图」「手势规则扩展」「夜空动态角色」。
+
+### 18.1 线上静态版的照片：`photos/` 目录 + 清单回退
+
+**问题**：本地靠 `server.js` 扫描根目录（`/api/photos`）找照片；GitHub Pages 是纯静态托管，既没有 `/api/photos`，根目录原图也被 `.gitignore` 排除，线上树上自然空空如也。
+
+**做法**：
+
+1. **`photos/` 目录**：把 24 张已压缩到长边 1280px 的照片（共 2.5 MB）连同 `photos/photos.json` 清单一并提交进仓库；其中一张 UUID 命名的微信导出图改名为 `mmexport1732261348100.jpg`，清单项带 `orig` 字段指向原文件名。
+2. **前端回退**（`app.js` · `fetchPhotoManifest` / `loadLocalPhotos`）：先请求 `./api/photos`（本地服务），失败或为空时再请求 `./photos/photos.json`（静态托管）；两条路径共用同一套解码 / 分帧挂载逻辑。
+3. **本地服务去重**（`server.js` · `scanRootPhotos`）：扫描完根目录后合并 `photos/photos.json`，按 `file` 与 `orig` 双重去重，避免「根目录 UUID 原图 + 清单改名副本」在本地树上重复挂两次（首测 25 条 → 修复后 24 条）。
+4. 清单格式：`{ "photos": [{ "file": "mmexport1732261348100", "url": "photos/mmexport1732261348100.jpg", "orig": "61aeaf1f-….jpg" }] }`，`file` 用于去重与默认标题推导（`mmexport…` 13 位时间戳 → 拍摄日期）。
+
+### 18.2 手势从 5 种扩到 8 种
+
+全部在 `app.js` 的 `classifyHand` / `updateGesture` 中实现，沿用既有的「严格进入 + 宽松保持」迟滞与 140 ms 超时过期机制：
+
+| 手势 | 判据（以掌长为 1 归一化） | 触发动作 | 冷却 |
+| --- | --- | --- | --- |
+| ✌️ 比耶 | 食指 / 中指伸展度 > 0.60，无名指 / 小指 < 0.42，且食中指指尖间距 > 0.42 掌长（防止并拢的「两指」误判） | `launchFireworks(3)` 连放三朵烟花 | 2.8 s |
+| 👍 点赞 | 四指伸展度均 < 0.34，拇指长度 > 0.46，拇指竖起量 > 0.30，且拇指尖高于食指根 > 0.10 | `startShow()` 完整点灯仪式（含雪橇与流星） | 8 s |
+| 👋 挥手 | 张开手（openness > 0.55 且未命中其它手势）时跟踪掌心 x 位移，单次位移 > 0.018 记方向，900 ms 内方向翻转 ≥ 3 次 | `triggerMeteorShower()` 召唤流星雨 | 6 s |
+
+- **互斥顺序**：OK > 比耶 > 点赞 > 挥手 > 指向 > 捏合 > 旋转 > 握拳 / 张开；`indexLeading`（食指牵引）同样抑制旋转。
+- **边沿脉冲**：`store.js` 的 `gesture` 新增 `victory / thumbsUp / victoryPulse / thumbsUpPulse / wavePulse`，`app.js` 新增 `watchActionPulses()` 每帧检测脉冲并弹 toast + 提示音；`clearRuleState()` 与「无手」分支同步清零，避免切手后残留状态。
+- **HUD / UI**：底部手势栏（`#gesture-dock`）、入场图例（`.intro__legend`）、欢迎卡（`.welcome-card__grid`）全部扩到 8 项，各配手绘 SVG；欢迎卡 `bottom` 从 26px 提到 100px 避免被手势栏遮挡；`≤1180px` 隐藏副标题、`≤720px` 隐藏「· 烟花」等后缀并压缩内边距，手机 390px 宽下 8 项仍单行无溢出。
+- **调试接口**：`?perf=1` 下暴露 `window.__gestureTest`，可注入合成 21 点关键点直接验证分类结果，无需真摄像头。
+
+### 18.3 圣诞老人雪橇（`main.js`）
+
+- **模型**：1 个雪橇网格（`TubeGeometry` 弧形滑轨 + 车厢 / 挡板 / 金饰条 / 卷涡 + 礼袋 + 礼盒 + 圣诞老人 + 车灯）+ 3 只驯鹿 `Group`（身体 / 脖子 / 头 / 鼻 / 耳 / 鹿角 / 四肢 / 蹄 / 尾，领头鹿带发光红鼻）。全部 `bakeLight` 烘顶点色 + `mergeColored` 合并，**整个雪橇 + 3 只驯鹿只占 4 次绘制调用**。
+- **发光**：车灯反照率 `[1.7, 1.32, 0.78]`、红鼻 `[2.2, 0.32, 0.24]`，线性缓冲里自然进入 bloom；灯晕 / 鼻晕用 `radialTexture` Sprite；缰绳是 3 段 `LineBasicMaterial` 加法混合弧线。
+- **尾迹**：96 粒 `PointsMaterial`（`sparkTex`，加法混合，`depthWrite:false`），从雪橇尾部按 `dt * 58` 发射，生命 1.1–2.0 s，带重力与逐粒闪烁；粒子池复用，雪橇离场后尾迹自然消散。
+- **飞行**：`launchSleigh(forceDir)` 按 `camera.aspect` 计算航程 `xr = clamp(46 * 0.52 * aspect * 1.06, 14, 50)`（竖屏收窄，否则大半时间在画外），方向与上一趟交替；轨迹 `x = dir * lerp(-xr, xr, k)`、`y = 10.6 + sin(kπ)·3.0 + 轻微起伏`、`z = -26 + sin(kπ)·3.2`，时长 13–16 s，整体缩放 1.5；驯鹿按相位错开做奔跑起伏与俯仰。
+- **调度**：入场约 9 s 后首趟，此后每 34–58 s 一趟；点灯仪式 `updateShow` 在 `t ≥ 1.1` 触发一趟、`t ≥ 2.6` 追加一批流星。**修正**：若定时雪橇正在飞行且已过半，仪式改为 `launchSleigh(-santa.dir)` 强制换向重飞，否则会在演出中途离场（首版因 `launchSleigh` 的 `santa.active` 早退被直接跳过）。
+- **主题联动**：`paintSanta(T)` 中灯晕取 `T.pool` 与白混合 0.25、尾迹取 `T.glow` 与白混合 0.22、缰绳取 `T.metal`；雪橇本体保留经典红金。`applyTheme` 末尾调用。
+- **过曝治理**：首版红 / 金 / 棕反照率偏高、尾迹 1.7、灯晕 1.5、飞行高度 11.8，实测在雪地与月亮前发白并贴近标题；下调配色、尾迹 1.3、灯晕 1.15、高度 10.6 后颜色恢复正常且不遮挡标题。
+
+### 18.4 改动文件
+
+- `photos/`（新增，24 张 jpg + `photos.json`）、`server.js`（清单合并去重）、`app.js`（清单回退、新手势规则、脉冲动作、HUD 文案、`__gestureTest`）、`store.js`（新状态字段）、`index.html`（手势栏 / 图例 / 欢迎卡 8 项）、`styles.css`（欢迎卡位置 + 响应式收紧）、`main.js`（雪橇系统、仪式编排、主题联动、`__xmas` 暴露）。
+- `README.md`（在线照片说明、手势表、雪橇特性、目录结构、FAQ）/ `OPTIMIZATION.md`（本节）。
+
+### 18.5 验证
+
+| 项目 | 方法 | 结果 |
+| --- | --- | --- |
+| 本地照片清单 | `GET /api/photos` | 24 条（合并去重后） |
+| 静态清单 | `GET /photos/photos.json`、抽查照片 URL | 200，24 张全部可加载 |
+| 照片上树 | 桌面 / 手机截图 | 树上挂满照片，toast「已把 24 张照片挂上树」 |
+| 手势分类 | 合成关键点注入 `__gestureTest` | 比耶 → `victory` 脉冲 1；点赞 → `thumbsup` 脉冲 1；挥手 → `wave` 脉冲 1；慢速平移不误触发（脉冲 0） |
+| 脉冲动作 | 依次触发三类脉冲 | 三条 toast 文案正确，烟花 / 点灯 / 流星雨分别执行 |
+| 仪式雪橇（空闲） | `startShow()` 轮询 | `show.t=1.1` 时 `santa.active=true`，方向与上一趟交替 |
+| 仪式雪橇（已过半） | 置 `santa.t=11` 后 `startShow()` | 触发时强制换向重飞（`dir: 1 → -1`） |
+| 定时雪橇 | 入场 9 s 后截图 `ui-dock-desktop2.png` | 雪橇 + 3 驯鹿 + 红鼻 + 金尾迹飞越夜空，不遮挡标题、不过曝 |
+| 主题联动 | 切换主题读取 `lanternGlow.material.color` | `ffdcb8 → b4ccff` |
+| 构建耗时 | `perfMark("santa")` | 雪橇构建约 20.5 ms；入场后无新增着色器程序 |
+| 桌面布局 | 1440×900 强制 `is-live` 截图 | 8 项单行完整显示，无溢出 |
+| 手机布局 | 390×844 强制 `is-live` 截图 + 几何测量 | 8 项均宽约 43 px，`scrollWidth == clientWidth`，无横向溢出 |
+| 语法 | `node --check main.js app.js store.js server.js` | 通过 |
+| 控制台错误 | 完整走一轮 | 0 |

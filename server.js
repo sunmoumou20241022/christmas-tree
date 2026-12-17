@@ -49,6 +49,20 @@ function scanRootPhotos() {
   }
   // 按修改时间排序，先放的图在前面，顺序稳定
   out.sort((a, b) => a.mtime - b.mtime);
+
+  // 再合并仓库自带的 photos/photos.json（线上静态托管用同一份清单）：
+  // 根目录里已有同名照片就跳过，避免同一张图在本地被挂两次。
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "photos", "photos.json"), "utf8"));
+    const have = new Set(out.map((p) => p.file));
+    for (const item of (manifest.photos || [])) {
+      if (!item || !item.url) continue;
+      const file = item.file || String(item.url).replace(/\.[^.]+$/, "");
+      if (have.has(file) || (item.orig && have.has(String(item.orig).replace(/\.[^.]+$/, "")))) continue;
+      have.add(file);
+      out.push({ file, url: "/" + String(item.url).replace(/^\.?\//, ""), mtime: 0 });
+    }
+  } catch (e) { /* 没有清单就只用根目录照片 */ }
   return out;
 }
 

@@ -29,7 +29,13 @@ export const gesture = {
   ok: false,            // 是否识别到 OK 手势
   okPulse: 0,           // 每次新触发 OK 递增，供文案层做一次性出场动画
   wishActive: false,    // 文案正在展示（含手势收回后的展示期），粒子据此保持隐去
-  mode: "idle",         // idle | fist | open | pinch | point | spin | ok
+  // 扩展手势（第十二·二轮新增）
+  victory: false,       // 比耶 ✌️：食指 + 中指伸出并分开，无名指 / 小指弯曲
+  thumbsUp: false,      // 点赞 👍：四指握拢、拇指朝上
+  victoryPulse: 0,      // 每次新触发比耶递增 → 夜空放烟花
+  thumbsUpPulse: 0,     // 每次新触发点赞递增 → 点灯仪式（全场亮灯 + 圣诞老人雪橇）
+  wavePulse: 0,         // 每次新触发挥手递增 → 召唤一场流星雨
+  mode: "idle",         // idle | fist | open | pinch | point | spin | ok | victory | thumbsup | wave
   // 机器学习手势识别（gesture-learn.js 每帧写入）
   mlLabel: "",          // 当前识别出的类别 key
   mlConfidence: 0,      // 置信度 0..1

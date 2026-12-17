@@ -1938,6 +1938,7 @@ function applyTheme(index) {
   }
   paintSky(T);
   paintYard(T);
+  paintSanta(T);
   if (snowUniforms) snowUniforms.uColor.value.setHex(T.snow);
   if (scene) {
     scene.background.setHex(T.bg);
@@ -2861,13 +2862,13 @@ const SHOW = {
   dur: 6.8, sweepStart: 0.4, sweepDur: 1.6, waveStart: 1.0, waveDur: 1.8,
   fw: [0.9, 1.6, 2.3, 3.0, 3.5, 4.0, 4.6, 5.2],
 };
-const show = { active: false, t: 0, fired: 0, flare: 0 };
+const show = { active: false, t: 0, fired: 0, flare: 0, sleigh: false, meteor: false };
 
 /** 播放一次点亮演出（会打断正在进行的同一场） */
 export function startShow() {
   if (!ribbonUniforms) return;
   if (PERF_ON) perfMark("show:start", performance.now());
-  show.active = true; show.t = 0; show.fired = 0;
+  show.active = true; show.t = 0; show.fired = 0; show.sleigh = false; show.meteor = false;
   ribbonUniforms.uSweep.value = 0;
 }
 
@@ -2878,6 +2879,14 @@ function updateShow(dt) {
   const sweep = clamp((t - SHOW.sweepStart) / SHOW.sweepDur) * 1.15;
   ribbonUniforms.uSweep.value = sweep;
   while (show.fired < SHOW.fw.length && t >= SHOW.fw[show.fired]) { launchFireworks(1); show.fired++; }
+  // 点灯仪式彩蛋：1.1 秒时圣诞老人驾雪橇飞越夜空，2.6 秒时一小群流星跟着划过
+  // 若定时雪橇刚起飞（未过半）就让它继续飞完；已过半则强制换向重飞，避免演出中雪橇提前离场
+  if (!show.sleigh && t >= 1.1) {
+    show.sleigh = true;
+    if (!santa.active) launchSleigh();
+    else if (santa.t > santa.dur * 0.5) launchSleigh(-santa.dir);
+  }
+  if (!show.meteor && t >= 2.6) { show.meteor = true; queueBatch(1); }
   const w = (t - SHOW.waveStart) / SHOW.waveDur;
   if (t < SHOW.dur) {
     // 点灯：丝带以下的挂饰逐渐亮起（sweep 以上的先压暗）；光波扫过时再额外提亮
@@ -2893,6 +2902,338 @@ function updateShow(dt) {
     show.flare = 0;
     ribbonUniforms.uSweep.value = 1.2;
     paintOrnaments(null);
+  }
+}
+
+/* ------------------------------------------------------------
+   圣诞老人雪橇：定时从左 / 右飞越夜空
+   - 全部用烘焙顶点色（与庭院同一套 bakeLight），合并成 1 个雪橇网格 + 3 只驯鹿网格；
+   - 红金配色不随主题变，灯晕与尾迹星尘取主题辉光色；
+   - 亮核反照率 > 1（车灯 1.7、红鼻子 2.2），线性缓冲里会自然进入 bloom；
+   - 尾迹是 96 粒加法混合 Points，每帧只更新位置 / 颜色数组。
+   ------------------------------------------------------------ */
+const santa = {
+  group: null, reindeer: [], lanternGlow: null, noseGlow: null, reinMat: null,
+  trail: null, trailPos: null, trailCol: null, trailParts: [], trailColor: null,
+  emitAcc: 0, active: false, t: 0, dur: 15, dir: 1, lastDir: -1, xr: 40,
+};
+let sleighTimer = 9;
+const SANTA_TRAIL_N = 96;
+const _santaV = new THREE.Vector3();
+
+function buildSanta() {
+  const g = new THREE.Group();
+  g.name = "santa";
+  g.visible = false;
+  g.frustumCulled = false;
+  scene.add(g);
+  const light = [0.35, 0.8, 0.5];
+  const bake = (geo, albedo, opt = {}) => bakeLight(geo, { ambient: 0.5, diffuse: 0.55, rim: 0.2, bounce: 0.12, light, albedo, ...opt });
+  // 经典圣诞红金色板（不随主题换色）
+  const RED = [0.56, 0.065, 0.075], DEEP = [0.3, 0.04, 0.05], GOLD = [0.9, 0.68, 0.32];
+  const WHITE = [0.93, 0.92, 0.88], SKIN = [0.94, 0.7, 0.52], BLACK = [0.06, 0.06, 0.07];
+  const BROWN = [0.31, 0.18, 0.095], BELLY = [0.45, 0.31, 0.19], BONE = [0.62, 0.53, 0.38];
+
+  /* ---- 雪橇（车头朝 +x） ---- */
+  const parts = [];
+  // 滑轨：两条沿 x 的弧线，前端向上卷起
+  for (const z of [-0.36, 0.36]) {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-2.35, 0.06, z), new THREE.Vector3(-1.3, 0.02, z), new THREE.Vector3(-0.1, 0.04, z),
+      new THREE.Vector3(0.5, 0.16, z), new THREE.Vector3(0.84, 0.5, z), new THREE.Vector3(0.66, 0.86, z), new THREE.Vector3(0.4, 0.84, z),
+    ]);
+    parts.push(bake(new THREE.TubeGeometry(curve, 30, 0.055, 6, false), GOLD));
+  }
+  // 滑轨支架
+  for (const x of [-1.95, -0.75, 0.2]) for (const z of [-0.36, 0.36]) {
+    const s = new THREE.CylinderGeometry(0.035, 0.035, 0.46, 6); s.translate(x, 0.26, z);
+    parts.push(bake(s, DEEP));
+  }
+  // 车厢主体 + 前后挡板
+  const tub = new THREE.BoxGeometry(1.95, 0.56, 0.96); tub.translate(-1.02, 0.72, 0);
+  parts.push(bake(tub, RED));
+  const front = new THREE.BoxGeometry(0.13, 0.62, 0.96); front.translate(-0.04, 0.92, 0);
+  parts.push(bake(front, RED));
+  const back = new THREE.BoxGeometry(0.14, 0.98, 0.96); back.rotateZ(0.16); back.translate(-2.02, 1.1, 0);
+  parts.push(bake(back, RED));
+  // 金边饰条
+  for (const z of [-0.49, 0.49]) {
+    const trim = new THREE.BoxGeometry(1.98, 0.07, 0.05); trim.translate(-1.02, 0.98, z);
+    parts.push(bake(trim, GOLD));
+  }
+  const trimF = new THREE.BoxGeometry(0.16, 0.07, 1.0); trimF.translate(-0.04, 1.24, 0);
+  parts.push(bake(trimF, GOLD));
+  const trimB = new THREE.BoxGeometry(0.16, 0.07, 1.0); trimB.rotateZ(0.16); trimB.translate(-2.1, 1.6, 0);
+  parts.push(bake(trimB, GOLD));
+  // 靠背顶端的卷涡
+  const scroll = new THREE.TorusGeometry(0.15, 0.055, 8, 16, Math.PI * 1.45);
+  scroll.rotateY(Math.PI / 2); scroll.rotateX(-0.5); scroll.translate(-2.12, 1.72, 0);
+  parts.push(bake(scroll, GOLD));
+
+  // 后座礼物袋 + 两只礼盒
+  const sack = new THREE.SphereGeometry(0.36, 14, 10); sack.scale(1, 1.05, 0.95); sack.translate(-1.6, 1.38, 0.02);
+  parts.push(bake(sack, [0.46, 0.3, 0.17]));
+  const sackNeck = new THREE.CylinderGeometry(0.09, 0.15, 0.2, 8); sackNeck.translate(-1.68, 1.78, 0.02);
+  parts.push(bake(sackNeck, [0.4, 0.26, 0.14]));
+  const giftA = new THREE.BoxGeometry(0.26, 0.26, 0.26); giftA.rotateY(0.4); giftA.rotateZ(0.16); giftA.translate(-1.28, 1.42, 0.2);
+  parts.push(bake(giftA, [0.92, 0.84, 0.64]));
+  const giftARib = new THREE.BoxGeometry(0.28, 0.07, 0.07); giftARib.rotateY(0.4); giftARib.rotateZ(0.16); giftARib.translate(-1.28, 1.42, 0.2);
+  parts.push(bake(giftARib, RED));
+  const giftB = new THREE.BoxGeometry(0.22, 0.22, 0.22); giftB.rotateY(-0.3); giftB.translate(-1.0, 1.3, -0.24);
+  parts.push(bake(giftB, [0.16, 0.46, 0.3]));
+
+  // 圣诞老人（坐在车厢里，面朝 +x）
+  const skirt = new THREE.CylinderGeometry(0.28, 0.4, 0.52, 14); skirt.translate(-0.78, 1.12, 0);
+  parts.push(bake(skirt, RED));
+  const coat = new THREE.SphereGeometry(0.33, 14, 10); coat.scale(0.92, 1.12, 0.86); coat.translate(-0.74, 1.42, 0);
+  parts.push(bake(coat, RED));
+  const hem = new THREE.TorusGeometry(0.37, 0.06, 8, 18); hem.rotateX(Math.PI / 2); hem.translate(-0.78, 0.88, 0);
+  parts.push(bake(hem, WHITE));
+  const belt = new THREE.TorusGeometry(0.33, 0.05, 8, 18); belt.rotateX(Math.PI / 2); belt.translate(-0.76, 1.24, 0);
+  parts.push(bake(belt, BLACK));
+  const buckle = new THREE.BoxGeometry(0.08, 0.1, 0.06); buckle.translate(-0.42, 1.24, 0.02);
+  parts.push(bake(buckle, GOLD));
+  const head = new THREE.SphereGeometry(0.2, 14, 10); head.translate(-0.68, 1.88, 0);
+  parts.push(bake(head, SKIN));
+  const beard = new THREE.SphereGeometry(0.2, 12, 10); beard.scale(1.0, 1.1, 0.8); beard.translate(-0.62, 1.72, 0.03);
+  parts.push(bake(beard, WHITE));
+  const nose = new THREE.SphereGeometry(0.045, 8, 6); nose.translate(-0.5, 1.86, 0.02);
+  parts.push(bake(nose, [0.9, 0.55, 0.45]));
+  const hat = new THREE.ConeGeometry(0.2, 0.46, 12); hat.rotateZ(0.42); hat.translate(-0.88, 2.26, 0);
+  parts.push(bake(hat, RED));
+  const brim = new THREE.TorusGeometry(0.2, 0.062, 8, 16); brim.rotateX(Math.PI / 2); brim.translate(-0.72, 2.06, 0);
+  parts.push(bake(brim, WHITE));
+  const pom = new THREE.SphereGeometry(0.085, 10, 8); pom.translate(-1.1, 2.42, 0);
+  parts.push(bake(pom, WHITE));
+  const arm = new THREE.CylinderGeometry(0.075, 0.09, 0.5, 8); arm.rotateZ(Math.PI / 2 - 0.35); arm.translate(-0.42, 1.58, 0.2);
+  parts.push(bake(arm, RED));
+  const hand = new THREE.SphereGeometry(0.075, 8, 6); hand.translate(-0.2, 1.5, 0.22);
+  parts.push(bake(hand, WHITE));
+
+  // 车头小灯：灯柱 + 四棱灯帽 + 亮核
+  const lampPost = new THREE.CylinderGeometry(0.03, 0.04, 0.34, 6); lampPost.translate(0.02, 1.28, 0.3);
+  parts.push(bake(lampPost, GOLD));
+  const lampCap = new THREE.ConeGeometry(0.11, 0.12, 4); lampCap.rotateY(Math.PI / 4); lampCap.translate(0.02, 1.62, 0.3);
+  parts.push(bake(lampCap, GOLD));
+  const lampCore = new THREE.BoxGeometry(0.13, 0.18, 0.13); lampCore.translate(0.02, 1.46, 0.3);
+  parts.push(bake(lampCore, [1.7, 1.32, 0.78], { ambient: 1, diffuse: 0.3, rim: 0 }));
+
+  const sledMesh = new THREE.Mesh(mergeColored(parts), new THREE.MeshBasicMaterial({ vertexColors: true }));
+  sledMesh.frustumCulled = false;
+  g.add(sledMesh);
+
+  /* ---- 驯鹿 ×3（最前面那只红鼻子） ---- */
+  const makeReindeer = (rudolph) => {
+    const rg = new THREE.Group();
+    const rp = [];
+    const body = new THREE.SphereGeometry(0.42, 14, 10); body.scale(1.5, 0.82, 0.72);
+    rp.push(bake(body, BROWN));
+    const belly = new THREE.SphereGeometry(0.33, 12, 8); belly.scale(1.35, 0.62, 0.66); belly.translate(0.04, -0.12, 0);
+    rp.push(bake(belly, BELLY));
+    const neck = new THREE.CylinderGeometry(0.13, 0.19, 0.66, 10); neck.rotateZ(-0.72); neck.translate(0.62, 0.42, 0);
+    rp.push(bake(neck, BROWN));
+    const head = new THREE.SphereGeometry(0.2, 12, 10); head.scale(1.25, 0.95, 0.9); head.translate(0.98, 0.74, 0);
+    rp.push(bake(head, BROWN));
+    const snout = new THREE.CylinderGeometry(0.085, 0.11, 0.24, 8); snout.rotateZ(-Math.PI / 2); snout.translate(1.2, 0.68, 0);
+    rp.push(bake(snout, BELLY));
+    const rNose = new THREE.SphereGeometry(0.075, 8, 6); rNose.translate(1.34, 0.69, 0);
+    rp.push(rudolph ? bake(rNose, [2.2, 0.32, 0.24], { ambient: 1, diffuse: 0.25, rim: 0 }) : bake(rNose, BLACK));
+    for (const z of [-0.1, 0.1]) {
+      const ear = new THREE.ConeGeometry(0.055, 0.16, 6); ear.rotateX(z > 0 ? -0.7 : 0.7); ear.translate(0.9, 0.93, z);
+      rp.push(bake(ear, BROWN));
+    }
+    // 鹿角：主干 + 两根分叉
+    for (const z of [-0.08, 0.08]) {
+      const beam = new THREE.CylinderGeometry(0.028, 0.04, 0.62, 6); beam.rotateZ(0.22); beam.translate(0.86, 1.24, z);
+      rp.push(bake(beam, BONE));
+      for (const [dx, dy, rot, len] of [[0.12, 1.16, -0.85, 0.3], [-0.04, 1.4, -0.3, 0.26]]) {
+        const tine = new THREE.CylinderGeometry(0.022, 0.03, len, 5); tine.rotateZ(rot); tine.translate(0.86 + dx, dy, z);
+        rp.push(bake(tine, BONE));
+      }
+    }
+    // 四条腿：前腿向前伸、后腿向后蹬（腾空奔跑姿态）
+    for (const [lx, lz, rot] of [[0.46, 0.24, 0.78], [0.46, -0.24, 0.55], [-0.48, 0.24, -0.72], [-0.48, -0.24, -0.52]]) {
+      const leg = new THREE.CylinderGeometry(0.045, 0.035, 0.68, 6);
+      leg.translate(0, -0.34, 0); leg.rotateZ(rot); leg.translate(lx, -0.08, lz);
+      rp.push(bake(leg, BROWN));
+      const hoof = new THREE.CylinderGeometry(0.05, 0.055, 0.09, 6);
+      hoof.translate(0, -0.66, 0); hoof.rotateZ(rot); hoof.translate(lx, -0.08, lz);
+      rp.push(bake(hoof, [0.16, 0.11, 0.08]));
+    }
+    const tail = new THREE.ConeGeometry(0.07, 0.22, 6); tail.rotateZ(Math.PI / 2 + 0.5); tail.translate(-0.68, 0.18, 0);
+    rp.push(bake(tail, BELLY));
+    const mesh = new THREE.Mesh(mergeColored(rp), new THREE.MeshBasicMaterial({ vertexColors: true }));
+    mesh.frustumCulled = false;
+    rg.add(mesh);
+    return rg;
+  };
+
+  const sparkTex = radialTexture("rgba(255,255,255,1)", "rgba(255,232,180,0.55)", "rgba(255,190,110,0)");
+  const mkGlow = (color, scale, x, y, z) => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: sparkTex, color, transparent: true, opacity: 0.85,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+    }));
+    sp.scale.set(scale, scale, 1);
+    sp.position.set(x, y, z);
+    sp.renderOrder = 4;
+    return sp;
+  };
+
+  // 三只驯鹿排成一列（雪橇 → 中间 → 领头红鼻子）
+  const deerX = [1.75, 3.35, 4.95], deerY = [0.52, 0.56, 0.5];
+  for (let i = 0; i < 3; i++) {
+    const r = makeReindeer(i === 2);
+    r.position.set(deerX[i], deerY[i], 0);
+    r.userData.baseY = deerY[i];
+    r.scale.setScalar(0.95);
+    g.add(r);
+    santa.reindeer.push(r);
+    if (i === 2) {
+      santa.noseGlow = mkGlow(0xff7a5a, 1.15, 1.38, 0.69, 0.05);
+      r.add(santa.noseGlow);
+    }
+  }
+
+  // 缰绳：老人手里 → 领头鹿，以及鹿与鹿之间
+  santa.reinMat = new THREE.LineBasicMaterial({
+    color: 0xffd9a0, transparent: true, opacity: 0.55,
+    blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+  });
+  const mkRein = (a, b, sag) => {
+    const pts = [];
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10;
+      pts.push(new THREE.Vector3().lerpVectors(a, b, t).add(new THREE.Vector3(0, -sag * Math.sin(t * Math.PI), 0)));
+    }
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), santa.reinMat);
+    line.frustumCulled = false;
+    g.add(line);
+  };
+  mkRein(new THREE.Vector3(-0.2, 1.5, 0.22), new THREE.Vector3(1.75 + 0.95, 0.52 + 0.72, 0.06), 0.24);
+  mkRein(new THREE.Vector3(1.75 - 0.6, 0.55, 0), new THREE.Vector3(3.35 + 0.95, 0.56 + 0.72, 0.04), 0.12);
+  mkRein(new THREE.Vector3(3.35 - 0.6, 0.58, 0), new THREE.Vector3(4.95 + 0.95, 0.5 + 0.72, 0.02), 0.12);
+
+  // 车头灯晕
+  santa.lanternGlow = mkGlow(0xffcf8a, 1.15, 0.02, 1.47, 0.34);
+  g.add(santa.lanternGlow);
+
+  /* ---- 尾迹星尘 ---- */
+  const tGeo = new THREE.BufferGeometry();
+  const tPos = new Float32Array(SANTA_TRAIL_N * 3), tCol = new Float32Array(SANTA_TRAIL_N * 3);
+  tGeo.setAttribute("position", new THREE.BufferAttribute(tPos, 3));
+  tGeo.setAttribute("color", new THREE.BufferAttribute(tCol, 3));
+  const tMat = new THREE.PointsMaterial({
+    map: sparkTex, size: 1.3, sizeAttenuation: true, vertexColors: true,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+  });
+  const trail = new THREE.Points(tGeo, tMat);
+  trail.frustumCulled = false;
+  trail.renderOrder = 3;
+  trail.visible = false;
+  scene.add(trail);
+  santa.trail = trail; santa.trailPos = tPos; santa.trailCol = tCol;
+  santa.trailParts = Array.from({ length: SANTA_TRAIL_N }, () => ({ life: 0, max: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }));
+
+  santa.group = g;
+  paintSanta(theme());
+}
+
+/** 主题换色：灯晕 / 尾迹 / 缰绳取主题辉光与金属色，雪橇本体保持经典红金 */
+function paintSanta(T) {
+  if (!santa.group) return;
+  const warm = new THREE.Color(T.glow).lerp(new THREE.Color(0xffffff), 0.22);
+  if (santa.lanternGlow) santa.lanternGlow.material.color.copy(new THREE.Color(T.pool).lerp(new THREE.Color(0xffffff), 0.25));
+  if (santa.noseGlow) santa.noseGlow.material.color.setHex(0xff7a5a);
+  if (santa.reinMat) santa.reinMat.color.setHex(T.metal);
+  santa.trailColor = warm;
+}
+
+/** 让圣诞老人出发飞一趟（forceDir: 1 左→右 / -1 右→左；不传则与上一趟反向） */
+function launchSleigh(forceDir) {
+  if (!santa.group) return;
+  if (santa.active && forceDir === undefined) return;
+  const aspect = camera && camera.aspect ? camera.aspect : 1.6;
+  // 横屏时飞出画面两端再入画；竖屏（手机）收窄航程，否则大部分时间都在画外
+  santa.xr = clamp(46 * 0.52 * aspect * 1.06, 14, 50);
+  santa.active = true;
+  santa.t = 0;
+  santa.dur = rand(13, 16);
+  santa.dir = forceDir || (santa.lastDir === 1 ? -1 : 1);
+  santa.lastDir = santa.dir;
+  santa.emitAcc = 0;
+  santa.group.visible = true;
+  santa.group.position.set(-santa.dir * santa.xr, 10.6, -26);
+  santa.group.rotation.set(0, santa.dir > 0 ? 0 : Math.PI, 0);
+}
+
+function updateSanta(dt, time, fade) {
+  if (!santa.group) return;
+  // 定时：入场后约 9 秒第一次，此后每 34–58 秒一趟
+  sleighTimer -= dt;
+  if (sleighTimer <= 0) { sleighTimer = rand(34, 58); launchSleigh(); }
+
+  // —— 尾迹粒子：先推进已有的 ——
+  const parts = santa.trailParts, pos = santa.trailPos, colArr = santa.trailCol;
+  const baseCol = santa.trailColor || new THREE.Color(1, 0.85, 0.6);
+  let anyAlive = false;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p.life <= 0) { colArr[i * 3] = colArr[i * 3 + 1] = colArr[i * 3 + 2] = 0; continue; }
+    anyAlive = true;
+    p.life -= dt;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    p.vy -= 0.25 * dt;
+    const k = clamp(p.life / p.max);
+    const tw = 0.65 + 0.35 * Math.sin(time * 18 + i * 2.1);
+    pos[i * 3] = p.x; pos[i * 3 + 1] = p.y; pos[i * 3 + 2] = p.z;
+    colArr[i * 3] = baseCol.r * k * tw; colArr[i * 3 + 1] = baseCol.g * k * tw; colArr[i * 3 + 2] = baseCol.b * k * tw;
+  }
+
+  if (santa.active) {
+    santa.t += dt;
+    const k = clamp(santa.t / santa.dur, 0, 1);
+    const dir = santa.dir, xr = santa.xr;
+    const x = dir * lerp(-xr, xr, k);
+    const y = 10.6 + Math.sin(k * Math.PI) * 3.0 + Math.sin(time * 1.7) * 0.24;
+    const z = -26 + Math.sin(k * Math.PI) * 3.2;
+    santa.group.position.set(x, y, z);
+    santa.group.rotation.set(Math.sin(time * 1.15) * 0.035, dir > 0 ? 0 : Math.PI, Math.sin(time * 1.5) * 0.045);
+    santa.group.scale.setScalar(1.5);
+    santa.group.updateMatrixWorld(true);
+    // 驯鹿奔跑起伏：每只相位错开
+    for (let i = 0; i < santa.reindeer.length; i++) {
+      const r = santa.reindeer[i];
+      const ph = time * 6.4 - i * 1.05;
+      r.position.y = r.userData.baseY + Math.abs(Math.sin(ph)) * 0.24;
+      r.rotation.z = Math.sin(ph) * 0.13;
+    }
+    // 尾迹发射：每秒约 72 粒，从雪橇尾部喷出
+    santa.emitAcc += dt * 58;
+    while (santa.emitAcc >= 1) {
+      santa.emitAcc -= 1;
+      const p = parts.find((q) => q.life <= 0) || parts[(Math.random() * parts.length) | 0];
+      _santaV.set(-2.35 + rand(-0.15, 0.25), 0.75 + rand(-0.35, 0.45), rand(-0.35, 0.35)).applyMatrix4(santa.group.matrixWorld);
+      p.x = _santaV.x; p.y = _santaV.y; p.z = _santaV.z;
+      p.vx = dir * rand(-1.2, 0.2) + rand(-0.35, 0.35);
+      p.vy = rand(-0.55, 0.1);
+      p.vz = rand(-0.35, 0.35);
+      p.max = p.life = rand(1.1, 2.0);
+    }
+    if (santa.lanternGlow) santa.lanternGlow.material.opacity = 0.78 * fade;
+    if (santa.noseGlow) santa.noseGlow.material.opacity = 0.85 * fade;
+    santa.trail.material.size = 1.3 * quality.dpr;
+    if (k >= 1) {
+      santa.active = false;
+      santa.group.visible = false;
+    }
+  }
+  if (anyAlive || santa.active) {
+    santa.trail.visible = true;
+    santa.trail.geometry.attributes.position.needsUpdate = true;
+    santa.trail.geometry.attributes.color.needsUpdate = true;
+  } else if (santa.trail.visible) {
+    santa.trail.visible = false;
   }
 }
 
@@ -3609,6 +3950,7 @@ function animate() {
   snowUniforms.uFade.value = sceneFade;
   updateSky(dt, time, sceneFade);
   updateYard(time);
+  updateSanta(dt, time, sceneFade);
 
   // 光环随散开淡入并反向缓慢旋转（跟随整体淡出）
   ringGroup.children.forEach(r => {
@@ -3887,6 +4229,7 @@ function buildScene() {
   let _tb = performance.now(); buildSky(); perfMark("sky", _tb);
   _tb = performance.now(); buildSnow(); perfMark("snow", _tb);
   _tb = performance.now(); buildFireworks(); perfMark("fireworks", _tb);
+  _tb = performance.now(); buildSanta(); perfMark("santa", _tb);
   _tb = performance.now(); buildTreeRibbons(); perfMark("ribbons", _tb);
   _tb = performance.now(); buildTreeFoliage(); perfMark("foliage", _tb);
   _tb = performance.now(); buildOrnaments(); perfMark("ornaments", _tb);
@@ -3923,7 +4266,7 @@ function buildScene() {
   bindPhotoPicking();
 
   bootLog = `✅ 螺旋发光粒子场景就绪（画质 ${quality.name} · ${quality.particles} 粒子 · DPR ${quality.dpr} · ${linear ? "线性累加合成" : "直接渲染"}）`;
-  if (PERF_ON) window.__xmas = { camera, controls, scene, renderer, triggerMeteorShower, startShow, quality };
+  if (PERF_ON) window.__xmas = { camera, controls, scene, renderer, triggerMeteorShower, startShow, quality, launchSleigh, launchFireworks, santa };
 
   // 预热：先把场景里所有材质的着色器并行编译好，再把整帧真正渲染一次到离屏目标。
   // 若直接渲染第一帧，30 多个着色器程序要现场编译、几何体与纹理要在第一帧上传，

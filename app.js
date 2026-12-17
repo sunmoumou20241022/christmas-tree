@@ -1,7 +1,7 @@
 // ============================================================
 // app.js — MediaPipe 手势识别 + 全部 UI 交互
 // ============================================================
-import { bootScene, prebootScene, addPhoto, removePhoto, highlightPhoto, quality, playEntrance, nextTheme, getTheme, launchFireworks, startShow } from "./main.js";
+import { bootScene, prebootScene, addPhoto, removePhoto, highlightPhoto, quality, playEntrance, nextTheme, getTheme, launchFireworks, startShow, triggerMeteorShower } from "./main.js";
 import { startAmbient, sfx, isMuted, setMuted } from "./audio.js";
 import { HandLandmarker, FilesetResolver } from "./vendor/mediapipe/vision_bundle.mjs";
 import { gesture, photos, bus } from "./store.js";
@@ -97,6 +97,8 @@ let trailCtx = els.trail.getContext("2d");
 const pinchStates = [false, false];
 const pointStates = [false, false];   // 指向迟滞状态，防止边界抖动
 const okStates = [false, false];      // OK 迟滞状态
+const victoryStates = [false, false]; // 比耶 ✌️ 迟滞状态
+const thumbStates = [false, false];   // 点赞 👍 迟滞状态
 // 迟滞「宽松保持」的最长时长：超过就强制过期清零。
 // 根因：宽松保持条件让旧手势赖着不走，以前只有「手移出画面」的无手分支才清零，
 // 所以切换手势必须把手移出去。现在超时自动过期，切换无需再移手。
@@ -104,6 +106,8 @@ const HYST_HOLD_MS = 140;
 const pinchSince = [0, 0];
 const pointSince = [0, 0];
 const okSince = [0, 0];
+const victorySince = [0, 0];
+const thumbSince = [0, 0];
 let viewerState = { open: false, id: null, anim: null, capAnim: null, closeAnim: null };
 let viewerEditing = false;
 
@@ -119,6 +123,12 @@ let lastPalmAngleTime = 0;
 let smoothSpin = 0;
 let okPrev = false;          // 上一帧 OK 状态，用于边沿触发
 let okCooldownUntil = 0;     // OK 触发冷却
+// 扩展手势的边沿 / 冷却 / 挥手检测状态
+let victoryPrev = false, thumbsUpPrev = false;
+let victoryCooldownUntil = 0, thumbsUpCooldownUntil = 0, waveCooldownUntil = 0;
+let waveUntil = 0;           // 挥手触发后 HUD 短暂停留的截止时间
+const waveTrack = { ready: false, lastX: 0, lastAt: 0, dir: 0, flips: 0, lastFlipAt: 0 };
+let lastVictoryPulse = 0, lastThumbsUpPulse = 0, lastWavePulse = 0;
 let currentLandmarks = [];  // 当前帧手部关键点，供全屏追踪可视化使用
 let leadHandIdx = 0;        // 主导手索引（做「9」手势检测用）
 let trackingVisible = true; // 全屏追踪可视化开关（V 键切换）
@@ -139,11 +149,19 @@ function clearRuleState() {
   pinchStates[0] = pinchStates[1] = false;
   pointStates[0] = pointStates[1] = false;
   okStates[0] = okStates[1] = false;
+  victoryStates[0] = victoryStates[1] = false;
+  thumbStates[0] = thumbStates[1] = false;
   pinchSince[0] = pinchSince[1] = 0;
   pointSince[0] = pointSince[1] = 0;
   okSince[0] = okSince[1] = 0;
+  victorySince[0] = victorySince[1] = 0;
+  thumbSince[0] = thumbSince[1] = 0;
   okPrev = false;
   okCooldownUntil = 0;
+  victoryPrev = false; thumbsUpPrev = false;
+  victoryCooldownUntil = 0; thumbsUpCooldownUntil = 0; waveCooldownUntil = 0;
+  waveUntil = 0;
+  waveTrack.ready = false; waveTrack.flips = 0; waveTrack.dir = 0;
   lastPalmAngle = null;
   lastPalmAngleTime = 0;
   smoothSpin = 0;
@@ -433,9 +451,40 @@ function classifyHand(lm, handIdx) {
   else if (wasPoint && tHand - pointSince[handIdx] > HYST_HOLD_MS) point = false;
   pointStates[handIdx] = point;
 
-  // 互斥：OK(心愿文案) 优先，抑制指向/捏合，避免一个手势同时触发多种效果。
-  if (ok) { point = false; pinch = false; }
+  // 比耶 ✌️：食指 + 中指伸直且分开，无名指 + 小指弯曲。
+  //   和「张开」的区别在后两指是否弯曲；和「指向」的区别在中指也伸直了；
+  //   和「OK」的区别在中指是直的（OK 的圈靠拇指食指，无名指小指也伸着）。
+  const vSignSpread = dist2(lm[8], lm[12]) / scale;    // 食指 / 中指指尖间距（防并拢成「两指并拢」）
+  const vStrict = exts[0] > 0.60 && exts[1] > 0.60 && exts[2] < 0.42 && exts[3] < 0.42 && vSignSpread > 0.42;
+  const vLoose = exts[0] > 0.48 && exts[1] > 0.48 && exts[2] < 0.52 && exts[3] < 0.52;
+  const wasVictory = victoryStates[handIdx];
+  let victory = wasVictory ? vLoose : vStrict;
+  if (vStrict) victorySince[handIdx] = tHand;
+  else if (wasVictory && tHand - victorySince[handIdx] > HYST_HOLD_MS) victory = false;
+
+  // 点赞 👍：四指全部握拢，拇指伸直朝上。
+  //   thumbLen  = 拇指 MCP(2)→指尖(4) 长度 / 掌长：伸直约 0.45–0.65，蜷起时更短；
+  //   thumbUp   = 指尖比 MCP 高出多少（图像坐标 y 向下，所以用 2.y − 4.y）；
+  //   aboveIdx  = 拇指尖高过食指根(5)多少，排除「握拳但拇指横搭在侧面」的误判。
+  const thumbLen = dist2(lm[2], lm[4]) / scale;
+  const thumbUp = (lm[2].y - lm[4].y) / scale;
+  const aboveIdx = (lm[5].y - lm[4].y) / scale;
+  const thStrict = exts[0] < 0.34 && exts[1] < 0.34 && exts[2] < 0.34 && exts[3] < 0.34 &&
+    thumbLen > 0.46 && thumbUp > 0.30 && aboveIdx > 0.10;
+  const thLoose = exts[0] < 0.44 && exts[1] < 0.44 && exts[2] < 0.44 && exts[3] < 0.44 &&
+    thumbLen > 0.36 && thumbUp > 0.18 && aboveIdx > 0.02;
+  const wasThumb = thumbStates[handIdx];
+  let thumbsUp = wasThumb ? thLoose : thStrict;
+  if (thStrict) thumbSince[handIdx] = tHand;
+  else if (wasThumb && tHand - thumbSince[handIdx] > HYST_HOLD_MS) thumbsUp = false;
+
+  // 互斥：OK(心愿文案) 优先，抑制指向/捏合/比耶/点赞；比耶优先于点赞，避免一个手势触发多种效果。
+  if (ok) { point = false; pinch = false; victory = false; thumbsUp = false; }
+  else if (victory) { pinch = false; point = false; thumbsUp = false; }
+  else if (thumbsUp) { pinch = false; point = false; }
   okStates[handIdx] = ok;
+  victoryStates[handIdx] = victory;
+  thumbStates[handIdx] = thumbsUp;
 
   const cx = (lm[0].x + lm[5].x + lm[9].x + lm[13].x + lm[17].x) / 5;
   const cy = (lm[0].y + lm[5].y + lm[9].y + lm[13].y + lm[17].y) / 5;
@@ -454,7 +503,7 @@ function classifyHand(lm, handIdx) {
   const palmAngle = angleH + diff * 0.5;
 
   return {
-    openness, pinch, point, ok, indexBend, indexReach, palmAngle, exts, thumbOpen, pinchRatio,
+    openness, pinch, point, ok, victory, thumbsUp, indexBend, indexReach, palmAngle, exts, thumbOpen, pinchRatio,
     palm: { x: cx, y: cy },
     pinchPoint: { x: (lm[4].x + lm[8].x) / 2, y: (lm[4].y + lm[8].y) / 2 },
     index: { x: lm[8].x, y: lm[8].y },
@@ -479,14 +528,22 @@ function updateGesture(results) {
     gesture.spin = smoothSpin;
     gesture.spinActive = false;
     gesture.ok = false;
+    gesture.victory = false;
+    gesture.thumbsUp = false;
     okPrev = false;
+    victoryPrev = false; thumbsUpPrev = false;
+    waveTrack.ready = false; waveTrack.flips = 0; waveTrack.dir = 0;
     lastPalmAngle = null;
     pointStates[0] = pointStates[1] = false;
     pinchStates[0] = pinchStates[1] = false;
     okStates[0] = okStates[1] = false;
+    victoryStates[0] = victoryStates[1] = false;
+    thumbStates[0] = thumbStates[1] = false;
     pointSince[0] = pointSince[1] = 0;
     pinchSince[0] = pinchSince[1] = 0;
     okSince[0] = okSince[1] = 0;
+    victorySince[0] = victorySince[1] = 0;
+    thumbSince[0] = thumbSince[1] = 0;
     gesture.pathActive = false;
     gesture.mode = "idle";
     renderDebug("未检测到手\n把手伸到摄像头前试试");
@@ -494,21 +551,28 @@ function updateGesture(results) {
   }
 
   const hs = list.map((lm, i) => classifyHand(lm, i));
-  for (let i = hs.length; i < 2; i++) { pinchStates[i] = false; pointStates[i] = false; okStates[i] = false; }
+  for (let i = hs.length; i < 2; i++) {
+    pinchStates[i] = false; pointStates[i] = false; okStates[i] = false;
+    victoryStates[i] = false; thumbStates[i] = false;
+  }
 
   // 平滑张合度与缩放，消除识别抖动
   const rawOpenness = hs.reduce((s, h) => s + h.openness, 0) / hs.length;
   smoothOpenness += (rawOpenness - smoothOpenness) * 0.32;
   gesture.openness = smoothOpenness;
   const okNow = hs.some(h => h.ok);
-  const pinchNow = hs.some(h => h.pinch) && !okNow;
+  const victoryNow = hs.some(h => h.victory) && !okNow;
+  const thumbsUpNow = hs.some(h => h.thumbsUp) && !okNow && !victoryNow;
+  const pinchNow = hs.some(h => h.pinch) && !okNow && !victoryNow && !thumbsUpNow;
   // 捏合「抓」一张照片到眼前（对标头部项目的 pinch-to-grab）：只在捏合刚成立时触发一次
   if (pinchNow && !gesture.pinch && !viewerState.open && photos.length) {
     openViewer(photos[Math.floor(Math.random() * photos.length)]);
   }
   gesture.pinch = pinchNow;
-  gesture.point = hs.some(h => h.point) && !okNow;
+  gesture.point = hs.some(h => h.point) && !okNow && !victoryNow && !thumbsUpNow;
   gesture.ok = okNow;
+  gesture.victory = victoryNow;
+  gesture.thumbsUp = thumbsUpNow;
 
   // OK 手势：从无到有时发一次脉冲（带冷却，避免持续触发）
   // 接管模式下交给 ML 层的边沿触发，这里跳过，避免同一手势触发两次文案
@@ -519,6 +583,18 @@ function updateGesture(results) {
     okCooldownUntil = tOk + 2600;
   }
   okPrev = okNow;
+
+  // 比耶 ✌️ → 烟花；点赞 👍 → 点灯仪式：都是「从无到有」发一次脉冲 + 冷却
+  if (victoryNow && !victoryPrev && tOk > victoryCooldownUntil) {
+    gesture.victoryPulse++;
+    victoryCooldownUntil = tOk + 2800;
+  }
+  victoryPrev = victoryNow;
+  if (thumbsUpNow && !thumbsUpPrev && tOk > thumbsUpCooldownUntil) {
+    gesture.thumbsUpPulse++;
+    thumbsUpCooldownUntil = tOk + 8000;
+  }
+  thumbsUpPrev = thumbsUpNow;
 
   // 主导手：优先正在指向的，其次捏合的
   let pointerIdx = hs.findIndex(h => h.point);
@@ -557,7 +633,7 @@ function updateGesture(results) {
   // 旋转与「食指主导」手势互斥：
   //   伸食指 / 捏合 / OK 时，掌心角度的变化不该被当成「旋掌」，
   //   避免「明明是伸食指却被识别成向右旋转」。
-  const indexLeading = gesture.point || gesture.pinch || gesture.ok;
+  const indexLeading = gesture.point || gesture.pinch || gesture.ok || victoryNow || thumbsUpNow;
   if (indexLeading) { smoothSpin = 0; spinActive = false; }
   if (!spinActive) smoothSpin *= 0.94;
   lastPalmAngle = pa;
@@ -582,6 +658,47 @@ function updateGesture(results) {
   gesture.palmX = mx(pointer.palm);
   gesture.palmY = pointer.palm.y;
 
+  // 挥手 👋：张开的手在画面里左右来回摆 —— 1.3 秒内至少 3 次折返、每次摆幅 > 0.018。
+  //   只在「张开」且没有其它手势时检测；慢速平移（单次位移 < 0.018 或间隔 > 120ms）
+  //   不会累计折返次数，所以「手慢慢移到一边」不会被误判成挥手。
+  const tWave = now();
+  const waveOk = rawOpenness > 0.55 && !okNow && !gesture.point && !pinchNow && !victoryNow && !thumbsUpNow;
+  if (waveOk) {
+    if (!waveTrack.ready) {
+      waveTrack.ready = true; waveTrack.lastX = gesture.palmX; waveTrack.lastAt = tWave;
+      waveTrack.dir = 0; waveTrack.flips = 0;
+    } else {
+      const dtW = tWave - waveTrack.lastAt;
+      if (dtW > 120) {
+        // 太久没动（掉帧 / 换手 / 停住）→ 重新起算
+        waveTrack.lastX = gesture.palmX; waveTrack.lastAt = tWave; waveTrack.dir = 0; waveTrack.flips = 0;
+      } else {
+        const dx = gesture.palmX - waveTrack.lastX;
+        if (Math.abs(dx) > 0.018) {
+          const dir = dx > 0 ? 1 : -1;
+          if (waveTrack.dir === 0) {
+            waveTrack.dir = dir; waveTrack.flips = 0; waveTrack.lastFlipAt = tWave;
+          } else if (dir !== waveTrack.dir) {
+            if (tWave - waveTrack.lastFlipAt < 900) waveTrack.flips++;
+            else waveTrack.flips = 1;
+            waveTrack.lastFlipAt = tWave;
+            waveTrack.dir = dir;
+          }
+          waveTrack.lastX = gesture.palmX;
+          waveTrack.lastAt = tWave;
+        }
+      }
+      if (waveTrack.flips >= 3 && tWave > waveCooldownUntil) {
+        gesture.wavePulse++;
+        waveCooldownUntil = tWave + 6000;
+        waveUntil = tWave + 1200;      // HUD 上短暂停留「挥手 · 流星雨」
+        waveTrack.flips = 0; waveTrack.dir = 0; waveTrack.ready = false;
+      }
+    }
+  } else {
+    waveTrack.ready = false; waveTrack.flips = 0; waveTrack.dir = 0;
+  }
+
   // 双手：手掌间距 → 整体缩放；单手：张合度 → 轻微缩放（均平滑）
   let rawScale;
   if (hs.length >= 2) {
@@ -600,8 +717,11 @@ function updateGesture(results) {
   if (gesture.palmPath.length > 48) gesture.palmPath.shift();
   gesture.pathActive = gesture.palmPath.length > 3;
 
-  // 模式优先级：OK > 指向 > 捏合 > 旋转 > 握拳/张开
+  // 模式优先级：OK > 比耶 > 点赞 > 挥手 > 指向 > 捏合 > 旋转 > 握拳/张开
   gesture.mode = gesture.ok ? "ok"
+    : victoryNow ? "victory"
+    : thumbsUpNow ? "thumbsup"
+    : tWave < waveUntil ? "wave"
     : gesture.point ? "point"
     : gesture.pinch ? "pinch"
     : gesture.spinActive ? "spin"
@@ -835,6 +955,9 @@ function updateHUD() {
     spin: ["旋掌 · 转动", "顺 / 逆时针转动手掌，让树旋转", 0.7],
     point: ["指尖 · 牵引", "食指牵引星光，让光随笔尖流动", 1],
     ok: ["OK · 心愿", "星光四散，一句只给你的话", 1],
+    victory: ["比耶 · 烟花", "比个耶，看一场烟花在夜空绽放", 1],
+    thumbsup: ["点赞 · 点灯", "点亮全场，圣诞老人驾着雪橇出发", 1],
+    wave: ["挥手 · 流星雨", "挥一挥手，召唤一场流星雨", 0.85],
   }[gesture.mode] || ["等待手势", "", 0.2];
 
   if (label[0] !== hud.title) { els.gestureTitle.textContent = label[0]; hud.title = label[0]; }
@@ -946,6 +1069,28 @@ function watchOkPulse() {
   if (gesture.okPulse !== lastOkPulse) {
     lastOkPulse = gesture.okPulse;
     showWishQuote();
+  }
+}
+
+// 扩展手势：比耶 → 烟花；点赞 → 点灯仪式；挥手 → 流星雨
+function watchActionPulses() {
+  if (gesture.victoryPulse !== lastVictoryPulse) {
+    lastVictoryPulse = gesture.victoryPulse;
+    launchFireworks(3);
+    sfx("ok");
+    showToast("✌️ 比耶 · 烟花绽放", 1800);
+  }
+  if (gesture.thumbsUpPulse !== lastThumbsUpPulse) {
+    lastThumbsUpPulse = gesture.thumbsUpPulse;
+    startShow();
+    sfx("ok");
+    showToast("👍 点赞 · 点亮全场，圣诞老人出发了", 2400);
+  }
+  if (gesture.wavePulse !== lastWavePulse) {
+    lastWavePulse = gesture.wavePulse;
+    triggerMeteorShower();
+    sfx("open");
+    showToast("👋 挥手 · 召唤一场流星雨", 2200);
   }
 }
 
@@ -1363,17 +1508,29 @@ bus.on("photo:loaded", ({ ok }) => {
   if (photoLoad.failed) showToast(`${photoLoad.failed} 张照片读取失败，已用占位框代替`, 4200);
 });
 
-// 自动把项目根目录里的图片挂到树上（服务器 /api/photos 扫描）。
+// 自动把项目里的照片挂到树上。两个来源，按顺序尝试：
+//   ① 本地服务器的 ./api/photos（扫描根目录图片，开发时最方便）
+//   ② 仓库自带的 ./photos/photos.json 清单（GitHub Pages 等纯静态托管没有 ①，
+//      回退读清单，线上访客也能看到挂好的照片）
 // 只加载一次；用 url 去重，避免和用户通过面板上传的同名图重复。
 let localPhotosLoaded = false;
+async function fetchPhotoManifest() {
+  for (const src of ["./api/photos", "./photos/photos.json"]) {
+    try {
+      const res = await fetch(src);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const list = Array.isArray(data.photos) ? data.photos : [];
+      if (list.length) return list;
+    } catch (e) { /* 这个来源不可用，试下一个 */ }
+  }
+  return [];
+}
 async function loadLocalPhotos() {
   if (localPhotosLoaded) return;
   localPhotosLoaded = true;
   try {
-    const res = await fetch("./api/photos");
-    if (!res.ok) return;
-    const data = await res.json();
-    const list = Array.isArray(data.photos) ? data.photos : [];
+    const list = await fetchPhotoManifest();
     if (!list.length) return;
     const existing = new Set(photos.map(p => p.src));
     const queue = [];
@@ -1603,6 +1760,7 @@ function startLoop() {
       drawTrail();
       updateHUD();
       watchOkPulse();
+      watchActionPulses();
       updateTrainer(t);
     } catch (e) {
       console.error("手势帧处理异常（已跳过本帧）", e);
@@ -1635,6 +1793,9 @@ document.addEventListener("keydown", (e) => {
 });
 
 console.log("✅ 全部交互已绑定");
+
+// ?perf=1 时暴露手势规则层，供自动化用合成关键点验证新动作（不影响正常使用）
+if (PERF_ON) window.__gestureTest = { classifyHand, updateGesture, clearRuleState, gesture, watchActionPulses, getWaveUntil: () => waveUntil, setWaveUntil: (v) => { waveUntil = v; } };
 
 /* ---- 后台预构建：入场遮罩还在时就把场景建好、着色器编好、预热帧跑完 ----
    之前点「进入」之后才建 WebGL 上下文 + 编译着色器 + 首帧上传，第一帧要冻结
