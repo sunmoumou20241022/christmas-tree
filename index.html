@@ -400,53 +400,51 @@
     <span>退出观赏</span>
   </button>
 
-  <!-- ============ 开场 ============ -->
+  <!-- ============ 开场 · 请帖 ============ -->
   <section class="intro" id="intro">
     <div class="intro__shade"></div>
-    <div class="intro__content">
-      <div class="intro__ornament">
-        <span></span>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M12 2l2.2 4.5 5 .7-3.6 3.5.9 5L12 13.2 7.5 15.7l.9-5L4.8 7.2l5-.7L12 2z"/></svg>
-        <span></span>
+    <div class="invite" id="invite">
+      <div class="invite__frame" aria-hidden="true"></div>
+      <div class="invite__seal" aria-hidden="true">
+        <span class="invite__seal-ring"></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"><path d="M12 2.6l2.45 5.05 5.55.78-4.02 3.9.95 5.52L12 15.24l-4.93 2.61.95-5.52L4 8.43l5.55-.78L12 2.6z"/></svg>
       </div>
 
-      <div class="intro__eyebrow kicker"><span></span>Merry Christmas<span></span></div>
-      <h1>
-        <span class="intro__zh">圣诞快乐</span>
-        <span class="intro__en">A Christmas Wish</span>
-      </h1>
-      <p class="intro__lead">用双手，把散落的光聚成一棵树。<br>把我们的回忆，一颗一颗挂上去。</p>
+      <div class="invite__content">
+        <div class="invite__eyebrow"><span></span>Christmas Gift · 2026<span></span></div>
+        <div class="invite__to">致 &nbsp;亲爱的你</div>
+        <h1 class="invite__title">这是一份<br><em>给你的圣诞礼物</em></h1>
+        <div class="invite__rule" aria-hidden="true"><i>✦</i></div>
+        <p class="invite__lead">星光、回忆，和一整棵会发光的树，<br>都已经装进去了。<b>请签收。</b></p>
 
-      <div class="intro__actions">
-        <button class="btn btn--primary" id="start-camera">
-          <span class="btn__icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2.5" y="6.5" width="13" height="11" rx="2"/><path d="M15.5 10l6-3v10l-6-3z"/></svg>
-          </span>
-          <span class="btn__copy"><b id="start-camera-label">开启摄像头</b><small>用手势点亮这棵树</small></span>
-          <span class="btn__arrow">→</span>
-        </button>
-        <button class="btn btn--ghost" id="start-demo">无摄像头漫游</button>
+        <div class="invite__actions">
+          <button class="btn btn--primary" id="start-camera">
+            <span class="btn__icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2.5" y="6.5" width="13" height="11" rx="2"/><path d="M15.5 10l6-3v10l-6-3z"/></svg>
+            </span>
+            <span class="btn__copy"><b id="start-camera-label">签收礼物</b><small>开启摄像头 · 用手势拆开</small></span>
+            <span class="btn__arrow">→</span>
+          </button>
+          <button class="btn btn--ghost" id="start-demo">先不开启摄像头 · 直接拆开</button>
+        </div>
+
+        <div class="load-status" id="load-status"><i></i><span id="load-status-text">正在准备手势识别…</span></div>
+
+        <ul class="intro__legend">
+          <li><span class="legend-dot"></span>握拳 · 聚合成树</li>
+          <li><span class="legend-dot"></span>张开 · 散开缩放</li>
+          <li><span class="legend-dot"></span>旋掌 · 顺逆时针转动</li>
+          <li><span class="legend-dot"></span>指尖 · 牵引星光</li>
+          <li><span class="legend-dot"></span>OK · 星光四散，浮现心愿</li>
+          <li><span class="legend-dot"></span>比耶 · 烟花绽放</li>
+          <li><span class="legend-dot"></span>点赞 · 点亮全场</li>
+          <li><span class="legend-dot"></span>挥手 · 召唤流星雨</li>
+        </ul>
+
+        <div class="invite__foot"><span>✦</span>摄像头画面仅在本机处理 · 不上传不存储</div>
       </div>
 
-      <div class="load-status" id="load-status"><i></i><span id="load-status-text">正在准备手势识别…</span></div>
-
-      <ul class="intro__legend">
-        <li><span class="legend-dot"></span>握拳 · 聚合成树</li>
-        <li><span class="legend-dot"></span>张开 · 散开缩放</li>
-        <li><span class="legend-dot"></span>旋掌 · 顺逆时针转动</li>
-        <li><span class="legend-dot"></span>指尖 · 牵引星光</li>
-        <li><span class="legend-dot"></span>OK 手势 · 星光四散，浮现心愿</li>
-        <li><span class="legend-dot"></span>比耶 · 烟花绽放</li>
-        <li><span class="legend-dot"></span>点赞 · 点亮全场</li>
-        <li><span class="legend-dot"></span>挥手 · 召唤流星雨</li>
-      </ul>
-
-      <div class="intro__guide">
-        <span class="intro__guide-tag"> newcomers · 第一次来</span>
-        <p>进去后，右上角 <b>◉ 净屏观赏</b> 可一键收起所有提示，只留星光与照片；<b>回忆</b> 上传照片，<b>训练师</b> 可教它认得你的手势。</p>
-      </div>
-
-      <div class="privacy"><span>✦</span>左侧 <b style="color:var(--gold-bright);font-weight:400">To:</b> 题字可点右上角 ✎ 修改 · 摄像头画面仅在本机处理</div>
+      <div class="invite__sign">—— 圣诞夜 · 为你而备</div>
     </div>
 
     <div class="intro__coordinates">

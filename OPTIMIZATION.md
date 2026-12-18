@@ -983,3 +983,72 @@ A/B 对照：`?nopreboot=1`（点进入才开始建）实测构建 114 ms + 预�
 | 手机布局 | 390×844 强制 `is-live` 截图 + 几何测量 | 8 项均宽约 43 px，`scrollWidth == clientWidth`，无横向溢出 |
 | 语法 | `node --check main.js app.js store.js server.js` | 通过 |
 | 控制台错误 | 完整走一轮 | 0 |
+
+---
+
+## 十九、第十四轮：圣诞请帖开场 + 光幕揭示 + 极光重写 + 心愿文案扩容
+
+用户反馈四点：一进去应该先是一张请帖（「这是给你的圣诞礼物，请签收」之类），然后一束光从下往上把场景慢慢照出来；心愿卡片里的话都一个腔调、太单调；背后的极光太假。本轮逐项处理。
+
+### 19.1 极光重写（`main.js` · `SKY_FRAG`）
+
+**问题**：原实现是两道「正弦基底线 + 指数衰减 + `sin(az*46)` 条纹」的光幕，条纹均匀、边界平直，观感像一块带条纹的绿布。
+
+**做法**（仍然只用主题已有的 `uAurA / uAurB / uAurora`，不新增 uniform）：
+
+1. **三道独立光幕**：帘底高度 `base = 0.265 + i·0.095 + fold(az, t)`，`fold` 由 1.2 / 2.6 / 5.3 三个频率的正弦叠加，各层速度、相位不同，帘子像被风吹动一样缓慢起伏、漂移。
+2. **薄而清楚的帘体**：下沿 `smoothstep(-0.008, 0.012, dy)` 保持锐利，向上 `exp(-dy · (7.4 + 2i))` 衰减，帘高约 0.1 个天球高度，三道之间留出夜空，不再糊成一团。
+3. **倾斜竖条光柱**：`tilt = dy · (2.2 + sin(...))` 让光柱随高度向一侧倾斜（帘面被拉开的感觉）；粗细两层 value noise（13 / 38 周期）叠加后用 `smoothstep(0.30, 0.78)` 拉高对比，最低保留 0.16 避免死黑。
+4. **沿帘面分段 + 向上流动的微光**：两段低频噪声决定「有的地方亮、有的地方淡」；`sin(dy·54 - t·1.7 + az·9 + n1·5)` 做沿高度向上飘的闪烁。
+5. **帘底亮边**：`exp(-dy · 62)` 的窄亮带乘光柱与分段，还原真实极光最亮处贴着下沿的特征。
+6. **颜色纵向渐变**：帘底主题色 `uAurA` → 中段 `uAurB` → 帘顶混入 62% 的紫调 `vec3(0.72, 0.42, 0.95)`；整体再乘 `smoothstep(0.04, 0.15, h) · (1 - smoothstep(0.78, 0.96, h))` 贴地压暗、天顶淡出。
+7. **幅度**：`uAurora` 0.21 → 0.30，配合新的衰减与对比，亮度与原来接近但结构清晰。
+
+### 19.2 心愿文案扩容 + 洗牌袋（`app.js`）
+
+- `WISHES` 由 20 条扩到 **58 条**，语气刻意拉开：祝福、圣诞应景（「圣诞快乐，不止今天」「袜子已经挂好了，剩下的交给奇迹」）、俏皮（「不许不开心，圣诞老人看着呢」「把烦恼丢进雪里，踩两脚」）、温柔、浪漫、古风、打气（「你已经做得很好了，真的」）各有若干，不再是清一色「愿你…」。
+- 抽取方式由「随机 + 只避免连续相同」改为**洗牌袋** `pickWishIndex()`：一副牌 Fisher–Yates 洗完后逐张抽出，整副抽完前不重复；换副时若第一张恰好是上一张则与随机另一张交换，跨副也不会连着重复。
+- `?perf=1` 下 `__gestureTest` 暴露 `pickWishIndex` 与 `WISHES` 便于直接验证。
+
+### 19.3 圣诞请帖开场（`index.html` · `styles.css` · `app.js`）
+
+- `#intro` 重做为一张居中的请帖卡片 `.invite`：深墨蓝卡面 + 双层金线内框（`::before` 内圈 + `.invite__frame` 角标 ✦）、上沿压一枚火漆印 `.invite__seal`（径向红渐变 + 虚线内环 + 星纹 + 呼吸辉光 `sealGlow`）、文案依次为 `Christmas Gift · 2026` / `致 亲爱的你` / `这是一份 · 给你的圣诞礼物`（第二行金色渐变字）/ 分隔线 / 「星光、回忆，和一整棵会发光的树，都已经装进去了。**请签收。**」/ 两个入口（**签收礼物**＝开启摄像头、**先不开启摄像头 · 直接拆开**＝漫游）/ 加载状态 / 8 项手势图例 / 隐私说明 / 落款「—— 圣诞夜 · 为你而备」。
+- 背景 `.intro__shade` 改为深墨蓝径向渐变 + 四角压暗 + 9 颗 CSS 星点，替代原来的绿色遮罩。
+- 入场动画：卡片 `inviteIn` 自下浮起，火漆印 `sealIn` 旋入，内部元素按 320→1040 ms 依次 `introRise`。
+- **签收动效** `.intro.is-signing`：火漆印放大 1.35 倍、旋转 16°、透明度归零并爆出暖光，卡片抬起 6px 蓄力；**坑**：入场动画带 `fill: both`，其终态优先级高于普通声明，导致签收时印章不消失、卡片不抬起 —— 追加一组 `.intro.is-signing ... { animation: none; }` 放在入场动画规则之后才让过渡接管。
+- 流程（`app.js`）：点击后 `signGift()` 加 `is-signing` 并播提示音，680 ms（摄像头路径 620 ms）后 `enterExperience()` 淡出整页并启动光幕；摄像头失败时移除 `is-signing`、恢复按钮文案「签收礼物」、允许重试。
+
+### 19.4 光幕揭示特效（`main.js` + `app.js`）
+
+1. **合成着色器遮罩**（`COMPOSITE_FRAG` 新增 `uReveal / uRevealTime / uRevealColor`）：
+   - 前沿 `edge = uReveal · 1.42 - 0.16 + dome + wave`：线性上升 + 中间高 0.075 的穹顶项（先把树包住）+ 三个频率的小波动；
+   - `below = edge - uv.y`，`vis = smoothstep(-0.012, 0.03, below)` 决定已揭开区域，前沿之上是极暗夜色 `vec3(0.004, 0.008, 0.016)` 而不是纯黑；
+   - 前沿亮带 `exp(-|below|·46)·1.75` + 外晕 `exp(-|below|·9)·0.16`，乘两层竖向噪声光线，在线性 HDR 里叠加，经 ACES 自然出白芯；另在已揭开区域补 0.10 的外晕溢光；
+   - 贴近前沿做 `0.006·exp(-|below|·26)` 的纵向折射偏移，画面像隔着热浪浮出；
+   - `uReveal = 1` 时 `edge ≥ 1.26`、`glowAmt = 0`，遮罩与亮带完全退出。
+2. **3D 光幕弧面**（`buildRevealBeam`）：`CylinderGeometry(12, 13, 36, 80, 1, true, 0.61π, 0.78π)`，即立在树后方的约 140° 弧面（不包到镜头前，避免整屏条纹）；自定义 `ShaderMaterial` 加法混合、双面、不写深度：竖向光柱（两层 value noise）+ 向上指数衰减 `exp(-h·4.2)` + 贴底亮环 `exp(-h·28)` + 沿高度流动的微光 + 弧面两端 16% 渐隐；底边随 `revealCur` 从 y=-12 升到 y=30，同时半径系数 0.82→1.02 略微外扩，强度在首尾 6% / 20% 淡入淡出。
+3. **时序与联动**：`playEntrance()` 置 `reveal.active / t=0 / revealCur=0`，镜头拉回时长由 2.6 s 改为 3.4 s；`animate()` 每帧推进 `revealCur = t / REVEAL_DUR(3.4)`；`introCur` 淡入由 1.5 s 缩到 0.6 s（场景本体很快全亮，藏在遮罩后面，由遮罩负责「慢慢出来」）；`applyTheme` 调 `paintReveal(T)`，光幕与前沿色取 `T.glow` 与白混合 0.42。
+4. **照片层**：照片直接渲染在合成之后的默认帧缓冲上、不受遮罩影响，因此揭示期间 `renderFrame` 跳过照片 pass；揭示结束的那一帧再给每张照片分配 `enterStart = elapsed + 0.15 + i·0.06`，光幕揭开后照片才逐张挂上。
+5. **入场后节奏**：点灯仪式延后到 `REVEAL_MS + 900`（4.3 s），欢迎卡 `+1200`，模式 toast `+500`，不再和开场光幕抢戏。
+
+### 19.5 改动文件
+
+- `main.js`：`SKY_FRAG` 极光重写、`COMPOSITE_FRAG` 揭示遮罩、`buildComposite` 新增 uniform、`renderFrame` 揭示期间跳过照片 pass、`buildRevealBeam / paintReveal / updateReveal`、`playEntrance` 与 `animate` 接入、`applyTheme`、`__xmas` 增加 `reveal / playEntrance`。
+- `app.js`：`WISHES` 58 条 + `pickWishIndex()`、请帖签收流程（`signGift / startCamera / startDemo`）、`enterExperience` 时序、欢迎卡延迟、`__gestureTest`。
+- `index.html`：`#intro` 改为请帖结构；`styles.css`：重写 Intro 区块（请帖 / 火漆印 / 签收 / 响应式 1240 / 960 / 720 / 390 / max-height 700）、移除旧 `.intro__guide`、新增 `inviteIn / sealIn`。
+- `README.md`：特性列表、在线体验、入场不卡、FAQ 同步。
+
+### 19.6 验证
+
+| 项目 | 方法 | 结果 |
+| --- | --- | --- |
+| 请帖桌面端 | 1440×900 截图 `invite-desktop.png` | 卡片居中、火漆印压在卡片上沿、标题渐变字与按钮图例完整 |
+| 请帖手机端 | 390×844 截图 `invite-mobile.png` + 几何测量 | 卡片 358×506，居中无横向/纵向溢出 |
+| 签收动效 | 加 `is-signing` 后读取计算样式 | `invite` 与 `seal` 的 `animation-name` 均为 `none`，火漆印 `opacity: 0` |
+| 光幕揭示 | 强制 `reveal.t = 0.75 / 1.75 / 2.65` 截图 `reveal-a/b/c.png` | 前沿自下而上：亮带 + 竖向光线 + 树后光幕弧面，早期只照亮树脚与庭院、中期过树顶、后期进入夜空 |
+| 揭示完成 | 等 `reveal.active=false` 截图 `reveal-done.png` | 照片逐张挂上、点灯仪式与雪橇启动、极光完整呈现 |
+| 极光四主题 | 星夜 / 经典 / 樱粉 / 鎏金截图 `aurora-new2 / theme3 / theme4` | 光幕形态一致，颜色随主题（蓝 / 绿 / 紫粉 / 青绿）协调 |
+| 心愿文案 | `__gestureTest.pickWishIndex()` 连抽 58 + 5 次 | 58 条全部唯一、相邻重复 0、跨副首张不与上一张重复 |
+| 时序 | `?perf=1` 读取 `app:enter / intro-none / show:start` | 揭示 3.4 s 结束后才触发点灯仪式；`intro` 1.1 s 后 `display:none` |
+| 语法 | `node --check main.js app.js store.js server.js` | 通过 |
+| 控制台错误 | 完整走一遍签收 → 揭示 → 入场 | 0 |

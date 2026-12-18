@@ -347,7 +347,7 @@ async function loadHandModel() {
       handLandmarker = await HandLandmarker.createFromOptions(visionCpu, opts("CPU"));
     }
     modelOk = true;
-    setStatus("手势识别已就绪 · 点击开启摄像头", "ready");
+    setStatus("手势识别已就绪 · 点击签收，用手势拆开", "ready");
   } catch (err) {
     console.error("手势模型加载失败", err);
     modelOk = false;
@@ -992,7 +992,8 @@ const VIEWER_ASPECT_MAX = 1.62;
 /* ============================================================
    六·五、OK 手势 —— 粒子四散 + 中央随机文案
    ============================================================ */
-// 小众、简洁、克制的高级短句（中文 + 一句英文落款）
+// 心愿短句：语气尽量拉开（祝福 / 圣诞 / 俏皮 / 温柔 / 浪漫 / 古风 / 打气），
+// 每条 = [中文, 英文落款]；抽完一整副才会重复，不会连着看到同一种腔调。
 const WISHES = [
   ["愿你所念，皆有回响", "may it echo back"],
   ["山高水长，后会有期", "until we meet again"],
@@ -1014,13 +1015,68 @@ const WISHES = [
   ["岁月悠长，星光为伴", "spanned by starlight"],
   ["若你决定灿烂，山无遮海无拦", "go, and be brilliant"],
   ["此去经年，愿你平安喜乐", "peace be with you"],
+  ["圣诞快乐，不止今天", "merry, and always"],
+  ["叮叮当，铃儿响叮当，好运正在派送中", "good luck is on its way"],
+  ["今晚的星星，都归你管", "tonight the stars are yours"],
+  ["袜子已经挂好了，剩下的交给奇迹", "stockings up, miracles on"],
+  ["见者有份，快乐加倍", "you're on the list"],
+  ["报告！有一份惊喜正在向你靠近", "a surprise incoming"],
+  ["不许不开心，圣诞老人看着呢", "santa's watching — smile"],
+  ["愿望说出来就不灵了？那就偷偷告诉我", "psst, tell me your wish"],
+  ["今天负责发光，不负责长大", "shine today, grow up later"],
+  ["这一年辛苦了，抱抱你", "you made it through — hugs"],
+  ["把烦恼丢进雪里，踩两脚", "step on your worries"],
+  ["下一站，春天", "next stop: spring"],
+  ["来都来了，不如开心一点", "since you're here, be happy"],
+  ["生活偶尔潦草，今晚要闪闪发光", "messy days, shiny nights"],
+  ["你笑起来，比灯还亮", "your smile outshines the lights"],
+  ["我攒了一整年的星光，想一次都给你", "a year of starlight, for you"],
+  ["雪落无声，而我在想你", "snow falls quiet, i miss you"],
+  ["风很冷，但你在的地方很暖", "cold wind, warm you"],
+  ["想和你一起，把冬天过成节日", "let's make winter a holiday"],
+  ["世界很大，幸好有你在身边", "big world, glad you're here"],
+  ["今晚月色真美，风也温柔", "moonlit, gentle wind"],
+  ["你不用多好，我喜欢就好", "you're enough for me"],
+  ["愿我们有数不尽的鲜花与浪漫", "flowers and romance, endlessly"],
+  ["你是我藏在冬天里的春天", "my spring in winter"],
+  ["岁岁常欢愉，年年皆胜意", "joy every year"],
+  ["朝朝暮暮，烟火人间", "mornings, evenings, us"],
+  ["一屋两人，三餐四季", "a home, two of us, four seasons"],
+  ["春赏百花秋望月，夏有凉风冬听雪", "four seasons, all lovely"],
+  ["愿你三冬暖，愿你春不寒", "warm winters, mild springs"],
+  ["前程似锦，未来可期", "bright roads ahead"],
+  ["别怕，光正在来的路上", "the light is on its way"],
+  ["你已经做得很好了，真的", "you're doing great, truly"],
+  ["允许一切发生，也允许自己慢慢来", "let it be, let yourself rest"],
+  ["熬过的夜，都会变成星星", "late nights become stars"],
+  ["去成为你想成为的人，什么时候都不晚", "it's never too late to become"],
+  ["愿你今天就能遇见一件小小的好事", "a small good thing today"],
+  ["晚安，好梦，明天见", "good night, see you tomorrow"],
+  ["收下这份礼物，然后笑一个吧", "take the gift, and smile"],
 ];
+
+// 洗牌袋：一副牌抽完前不重复，且新一副的第一张不会和上一张相同
+let wishBag = [];
+function pickWishIndex() {
+  if (!wishBag.length) {
+    wishBag = WISHES.map((_, idx) => idx);
+    for (let i = wishBag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = wishBag[i]; wishBag[i] = wishBag[j]; wishBag[j] = tmp;
+    }
+    const top = wishBag.length - 1;
+    if (top > 0 && wishBag[top] === lastWishIndex) {
+      const j = Math.floor(Math.random() * top);
+      const tmp = wishBag[top]; wishBag[top] = wishBag[j]; wishBag[j] = tmp;
+    }
+  }
+  return wishBag.pop();
+}
 
 function showWishQuote() {
   launchFireworks(3);
   if (wishAnimating) return;
-  let i = Math.floor(Math.random() * WISHES.length);
-  if (i === lastWishIndex) i = (i + 1) % WISHES.length;  // 避免连续重复
+  const i = pickWishIndex();
   lastWishIndex = i;
   const [zh, en] = WISHES[i];
   els.wishQuoteText.textContent = zh;
@@ -1608,7 +1664,7 @@ function showWelcomeOnce() {
     // 14 秒后自动收起（用户仍可随时手动关）；看过一次就不再打扰
     welcomeTimer = setTimeout(dismissWelcome, 14000);
   };
-  setTimeout(reveal, 1400);
+  setTimeout(reveal, 400);
 }
 function dismissWelcome() {
   if (welcomeTimer) { clearTimeout(welcomeTimer); welcomeTimer = null; }
@@ -1624,6 +1680,16 @@ function perfMark(name) {
   (window.__perf || (window.__perf = [])).push({ name: "app:" + name, at: +performance.now().toFixed(0), ms: 0 });
 }
 
+/* ---- 请帖签收：火漆印旋起消散、卡片淡出，然后由自下而上的光幕把场景照出来 ---- */
+let giftSigning = false;
+const REVEAL_MS = 3400;   // 与 main.js 的 REVEAL_DUR 保持一致
+function signGift() {
+  if (giftSigning) return;
+  giftSigning = true;
+  els.intro.classList.add("is-signing");
+  sfx("ok");
+}
+
 let enteredOnce = false;
 function enterExperience(withCamera) {
   enteredOnce = true;
@@ -1631,32 +1697,40 @@ function enterExperience(withCamera) {
   hideIntro();
   bootScene();
   perfMark("booted");
-  playEntrance();             // 镜头拉回 + 照片错峰挂上
-  setTimeout(startShow, 2600);   // 相机落位后自动播一次「点灯仪式」
+  playEntrance();             // 镜头拉回 + 光幕自下而上揭示 + 光幕揭开后照片错峰挂上
+  // 点灯仪式 / 欢迎卡 / 模式提示都等光幕完全揭开之后再出现，不和开场抢戏
+  setTimeout(startShow, REVEAL_MS + 900);
+  setTimeout(showWelcomeOnce, REVEAL_MS + 1200);
+  setTimeout(() => {
+    if (withCamera) showToast("摄像头已开启 · 试试握拳与张开 ✦", 3600);
+    else showToast("漫游模式 · 拖拽旋转，滚轮缩放，也可上传照片", 4200);
+  }, REVEAL_MS + 500);
   if (!isMuted()) startAmbient();
   loadLocalPhotos();          // 根目录图片自动上树（无需手动删默认图/上传）
   root.classList.toggle("is-live", withCamera);
   els.cameraPanel.classList.toggle("is-visible", withCamera);
   els.cameraPanel.classList.toggle("is-collapsed", !withCamera);
-  setTimeout(() => { els.intro.style.display = "none"; perfMark("intro-none"); }, 1000);
-  showWelcomeOnce();
+  setTimeout(() => { els.intro.style.display = "none"; perfMark("intro-none"); }, 1100);
 }
 
 async function startCamera() {
   if (stream) { enterExperience(true); startLoop(); return; }
+  if (giftSigning) return;
 
   // 模型未就绪时先等待，而不是静默无响应
   if (!handLandmarker) {
+    giftSigning = true;
     els.startLabel.textContent = "模型加载中…";
     setStatus("手势模型加载中，请稍候…");
     const ok = await modelReady;
     if (!ok || !handLandmarker) {
-      els.startLabel.textContent = "开启摄像头";
+      giftSigning = false;
+      els.startLabel.textContent = "签收礼物";
       showToast("手势模型加载失败，请刷新页面重试", 4500);
       return;
     }
   }
-
+  giftSigning = true;
   els.startLabel.textContent = "正在开启…";
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -1669,20 +1743,24 @@ async function startCamera() {
     els.overlay.height = els.webcam.videoHeight || 720;
     els.webcam.classList.add("is-playing");
     lastVideoTime = -1;
-    enterExperience(true);
-    startLoop();
-    showToast("摄像头已开启 · 试试握拳与张开 ✦", 3600);
+    // 摄像头就绪：火漆印散开，稍等片刻让「签收」动效走完，再进入光幕揭示
+    els.intro.classList.add("is-signing");
+    sfx("ok");
+    setTimeout(() => { enterExperience(true); startLoop(); }, 620);
   } catch (e) {
     console.error(e);
+    giftSigning = false;
+    els.intro.classList.remove("is-signing");
+    els.startLabel.textContent = "签收礼物";
     showToast("摄像头开启失败：" + (e.message || e.name), 4200);
   }
-  els.startLabel.textContent = "开启摄像头";
 }
 
 els.startCamera.addEventListener("click", startCamera);
 els.startDemo.addEventListener("click", () => {
-  enterExperience(false);
-  showToast("漫游模式 · 拖拽旋转，滚轮缩放，也可上传照片", 4200);
+  if (giftSigning) return;
+  signGift();
+  setTimeout(() => enterExperience(false), 680);
 });
 
 els.cameraToggle.addEventListener("click", () => {
@@ -1795,7 +1873,7 @@ document.addEventListener("keydown", (e) => {
 console.log("✅ 全部交互已绑定");
 
 // ?perf=1 时暴露手势规则层，供自动化用合成关键点验证新动作（不影响正常使用）
-if (PERF_ON) window.__gestureTest = { classifyHand, updateGesture, clearRuleState, gesture, watchActionPulses, getWaveUntil: () => waveUntil, setWaveUntil: (v) => { waveUntil = v; } };
+if (PERF_ON) window.__gestureTest = { classifyHand, updateGesture, clearRuleState, gesture, watchActionPulses, getWaveUntil: () => waveUntil, setWaveUntil: (v) => { waveUntil = v; }, pickWishIndex, WISHES };
 
 /* ---- 后台预构建：入场遮罩还在时就把场景建好、着色器编好、预热帧跑完 ----
    之前点「进入」之后才建 WebGL 上下文 + 编译着色器 + 首帧上传，第一帧要冻结

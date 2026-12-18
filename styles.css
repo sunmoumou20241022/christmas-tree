@@ -1606,7 +1606,7 @@ textarea:focus {
   height: 19px;
 }
 
-/* ---------- Intro ---------- */
+/* ---------- Intro · 圣诞请帖 ---------- */
 
 .intro {
   position: absolute;
@@ -1614,7 +1614,8 @@ textarea:focus {
   z-index: 100;
   display: flex;
   align-items: center;
-  padding: 70px max(7vw, 34px) 60px;
+  justify-content: center;
+  padding: 54px 24px 46px;
   opacity: 1;
   visibility: visible;
   transition: opacity 900ms var(--ease-soft), visibility 900ms;
@@ -1630,106 +1631,327 @@ textarea:focus {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(90deg, rgba(2, 8, 5, 0.93) 0%, rgba(2, 8, 5, 0.8) 27%, rgba(2, 8, 5, 0.37) 58%, rgba(2, 8, 5, 0.12) 82%),
-    linear-gradient(180deg, rgba(2, 7, 4, 0.18), transparent 30%, transparent 80%, rgba(2, 7, 4, 0.24));
+    radial-gradient(ellipse 70% 55% at 50% 34%, rgba(30, 52, 60, 0.5), transparent 70%),
+    radial-gradient(ellipse 62% 42% at 50% 104%, rgba(140, 86, 38, 0.22), transparent 70%),
+    radial-gradient(ellipse 120% 100% at 50% 50%, transparent 38%, rgba(0, 0, 0, 0.6) 100%),
+    linear-gradient(180deg, #040a11 0%, #02060b 52%, #040a0c 100%);
 }
 
+/* 细碎星点：只做氛围，不抢请帖 */
 .intro__shade::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse at 20% 50%, rgba(22, 57, 42, 0.22), transparent 46%);
+  background-image:
+    radial-gradient(1.2px 1.2px at 12% 18%, rgba(255, 240, 214, 0.55), transparent 100%),
+    radial-gradient(1px 1px at 26% 8%, rgba(255, 240, 214, 0.4), transparent 100%),
+    radial-gradient(1.4px 1.4px at 38% 26%, rgba(255, 236, 200, 0.32), transparent 100%),
+    radial-gradient(1px 1px at 54% 6%, rgba(255, 240, 214, 0.45), transparent 100%),
+    radial-gradient(1.3px 1.3px at 68% 20%, rgba(255, 240, 214, 0.4), transparent 100%),
+    radial-gradient(1px 1px at 82% 12%, rgba(255, 240, 214, 0.5), transparent 100%),
+    radial-gradient(1.5px 1.5px at 92% 30%, rgba(255, 236, 200, 0.3), transparent 100%),
+    radial-gradient(1px 1px at 8% 62%, rgba(255, 240, 214, 0.3), transparent 100%),
+    radial-gradient(1.2px 1.2px at 95% 70%, rgba(255, 240, 214, 0.3), transparent 100%);
+  opacity: 0.85;
 }
 
-.intro__content {
+/* 请帖卡片本体 */
+.invite {
   position: relative;
   z-index: 2;
-  width: min(590px, 48vw);
-  transform: translateY(0);
-  transition: transform 1100ms var(--ease-out);
+  width: min(600px, 92vw);
+  margin-top: 24px;
+  padding: 60px 56px 40px;
+  text-align: center;
+  border-radius: 4px;
+  background:
+    radial-gradient(ellipse 90% 60% at 50% -8%, rgba(255, 214, 150, 0.1), transparent 62%),
+    linear-gradient(168deg, rgba(20, 30, 38, 0.95) 0%, rgba(11, 18, 26, 0.97) 46%, rgba(7, 12, 18, 0.98) 100%);
+  border: 1px solid rgba(230, 196, 130, 0.26);
+  box-shadow:
+    0 40px 120px rgba(0, 0, 0, 0.62),
+    0 0 0 1px rgba(0, 0, 0, 0.45),
+    0 0 90px rgba(255, 206, 128, 0.06) inset,
+    0 1px 0 rgba(255, 236, 200, 0.1) inset;
+  transition: transform 700ms var(--ease-out), opacity 700ms var(--ease-soft), box-shadow 700ms;
 }
 
-.intro.is-leaving .intro__content {
-  transform: translateY(-18px);
+/* 内圈金线 */
+.invite::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border: 1px solid rgba(230, 196, 130, 0.16);
+  pointer-events: none;
 }
 
-.intro__ornament {
+.invite__frame {
+  position: absolute;
+  inset: 15px;
+  pointer-events: none;
+  color: rgba(230, 196, 130, 0.45);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.invite__frame::before,
+.invite__frame::after {
+  content: "✦";
+  position: absolute;
+}
+
+.invite__frame::before { left: 0; top: 0; }
+.invite__frame::after { right: 0; bottom: 0; }
+
+/* 火漆印：压在请帖上沿正中 */
+.invite__seal {
+  position: absolute;
+  left: 50%;
+  top: -36px;
+  width: 78px;
+  height: 78px;
+  margin-left: -39px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: rgba(255, 232, 196, 0.92);
+  background: radial-gradient(circle at 34% 28%, #d43a48 0%, #a1182b 42%, #6d0d1d 78%, #4c0713 100%);
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 210, 150, 0.35),
+    0 0 0 5px rgba(120, 16, 30, 0.55),
+    0 0 26px rgba(255, 120, 110, 0.22),
+    0 1px 2px rgba(255, 220, 190, 0.4) inset,
+    0 -8px 16px rgba(0, 0, 0, 0.35) inset;
+  animation: sealGlow 3.6s ease-in-out infinite;
+  transition: transform 650ms var(--ease-out), opacity 650ms var(--ease-soft), box-shadow 650ms;
+}
+
+.invite__seal svg {
+  position: relative;
+  z-index: 1;
+  width: 34px;
+  height: 34px;
+  filter: drop-shadow(0 1px 2px rgba(60, 0, 8, 0.6));
+}
+
+.invite__seal-ring {
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 214, 168, 0.42);
+}
+
+@keyframes sealGlow {
+  0%, 100% {
+    box-shadow:
+      0 10px 26px rgba(0, 0, 0, 0.55),
+      0 0 0 1px rgba(255, 210, 150, 0.35),
+      0 0 0 5px rgba(120, 16, 30, 0.55),
+      0 0 26px rgba(255, 120, 110, 0.2),
+      0 1px 2px rgba(255, 220, 190, 0.4) inset,
+      0 -8px 16px rgba(0, 0, 0, 0.35) inset;
+  }
+  50% {
+    box-shadow:
+      0 10px 26px rgba(0, 0, 0, 0.55),
+      0 0 0 1px rgba(255, 210, 150, 0.45),
+      0 0 0 5px rgba(120, 16, 30, 0.55),
+      0 0 40px rgba(255, 132, 110, 0.4),
+      0 1px 2px rgba(255, 220, 190, 0.45) inset,
+      0 -8px 16px rgba(0, 0, 0, 0.35) inset;
+  }
+}
+
+.invite__content {
+  position: relative;
+  z-index: 1;
+  transition: transform 600ms var(--ease-out), opacity 600ms var(--ease-soft);
+}
+
+.invite__eyebrow {
   display: flex;
   align-items: center;
-  gap: 11px;
-  width: 146px;
-  margin-bottom: 24px;
-  color: var(--gold);
+  justify-content: center;
+  gap: 14px;
+  font-family: var(--serif-en);
+  font-style: italic;
+  font-size: 12px;
+  letter-spacing: 0.26em;
+  color: var(--gold-bright);
+  opacity: 0.85;
 }
 
-.intro__ornament span {
-  flex: 1;
+.invite__eyebrow span {
+  width: 44px;
   height: 1px;
-  background: linear-gradient(90deg, transparent, var(--gold-dim));
+  background: linear-gradient(90deg, transparent, rgba(230, 196, 130, 0.55));
 }
 
-.intro__ornament span:last-child {
-  background: linear-gradient(90deg, var(--gold-dim), transparent);
+.invite__eyebrow span:last-child {
+  background: linear-gradient(90deg, rgba(230, 196, 130, 0.55), transparent);
 }
 
-.intro__ornament svg {
-  width: 17px;
-  height: 17px;
-  filter: drop-shadow(0 0 9px rgba(255, 213, 132, 0.25));
-  animation: ornamentPulse 5s ease-in-out infinite;
+.invite__to {
+  margin-top: 24px;
+  font-family: var(--serif-zh);
+  font-size: 13px;
+  font-weight: 300;
+  letter-spacing: 0.4em;
+  text-indent: 0.4em;
+  color: var(--gold-bright);
+  opacity: 0.92;
 }
 
-@keyframes ornamentPulse {
-  0%, 100% { opacity: 0.55; transform: rotate(0deg) scale(0.92); }
-  50% { opacity: 1; transform: rotate(45deg) scale(1.05); }
-}
-
-.intro__eyebrow {
-  margin-bottom: 14px;
-}
-
-.intro h1 {
+.invite__title {
+  margin-top: 14px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-}
-
-.intro__zh {
+  align-items: center;
+  gap: 4px;
   font-family: var(--serif-zh);
-  font-size: clamp(56px, 6.1vw, 92px);
   font-weight: 300;
-  line-height: 1.05;
-  letter-spacing: 0.11em;
+  font-size: clamp(30px, 3.1vw, 42px);
+  line-height: 1.42;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
   color: var(--ivory);
-  text-shadow: 0 6px 50px rgba(0, 0, 0, 0.38), 0 0 60px rgba(255, 228, 177, 0.045);
+  text-shadow: 0 6px 40px rgba(0, 0, 0, 0.45);
 }
 
-.intro__en {
-  margin-top: 6px;
-  font-family: var(--serif-en);
-  font-size: clamp(25px, 2.55vw, 38px);
-  font-style: italic;
-  font-weight: 300;
-  letter-spacing: 0.025em;
+.invite__title em {
+  font-style: normal;
   color: var(--gold-bright);
-  opacity: 0.9;
+  background: linear-gradient(100deg, #f9ebcc 0%, #e7c486 44%, #bb8c4c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(0 6px 26px rgba(255, 200, 120, 0.16));
 }
 
-.intro__lead {
-  margin-top: 25px;
+.invite__rule {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: min(260px, 72%);
+  margin: 20px auto 0;
+  color: var(--gold);
+  font-size: 9px;
+}
+
+.invite__rule::before,
+.invite__rule::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(230, 196, 130, 0.45));
+}
+
+.invite__rule::after {
+  background: linear-gradient(90deg, rgba(230, 196, 130, 0.45), transparent);
+}
+
+.invite__rule i {
+  font-style: normal;
+  opacity: 0.8;
+}
+
+.invite__lead {
+  margin-top: 18px;
   font-family: var(--serif-zh);
-  font-size: clamp(12px, 1.04vw, 14px);
+  font-size: 13px;
   font-weight: 300;
-  line-height: 2.08;
-  letter-spacing: 0.16em;
+  line-height: 2.05;
+  letter-spacing: 0.14em;
   color: var(--ivory-soft);
 }
 
-.intro__actions {
+.invite__lead b {
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  color: var(--gold-bright);
+  text-shadow: 0 0 18px rgba(255, 214, 140, 0.35);
+}
+
+.invite__actions {
   display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 12px;
-  margin-top: 31px;
+  margin-top: 28px;
+}
+
+.invite__actions .btn--primary {
+  min-width: 320px;
+}
+
+.invite__actions .btn--ghost {
+  height: 42px;
+  padding: 0 22px;
+}
+
+.invite__foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 20px;
+  color: rgba(248, 240, 221, 0.32);
+  font-family: var(--serif-zh);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+}
+
+.invite__foot span {
+  color: var(--gold-dim);
+  font-size: 10px;
+}
+
+.invite__sign {
+  margin-top: 22px;
+  font-family: var(--serif-zh);
+  font-size: 10px;
+  font-weight: 300;
+  letter-spacing: 0.22em;
+  text-align: right;
+  color: rgba(230, 196, 130, 0.5);
+}
+
+/* 签收瞬间：火漆印旋起消散、卡片微微抬起蓄力，随后整页淡出交给光幕 */
+.intro.is-signing .invite {
+  transform: translateY(-6px) scale(1.015);
+  box-shadow:
+    0 46px 140px rgba(0, 0, 0, 0.66),
+    0 0 0 1px rgba(0, 0, 0, 0.45),
+    0 0 120px rgba(255, 206, 128, 0.16) inset,
+    0 1px 0 rgba(255, 236, 200, 0.14) inset;
+}
+
+.intro.is-signing .invite__seal {
+  transform: scale(1.35) rotate(16deg);
+  opacity: 0;
+  box-shadow:
+    0 0 0 1px rgba(255, 210, 150, 0.5),
+    0 0 0 12px rgba(255, 150, 110, 0.16),
+    0 0 90px rgba(255, 150, 110, 0.8);
+  animation: none;
+}
+
+.intro.is-signing .invite__content {
+  transform: scale(0.985);
+  opacity: 0.82;
+}
+
+.intro.is-signing .invite__actions {
+  pointer-events: none;
+}
+
+.intro.is-leaving .invite {
+  transform: translateY(-26px) scale(1.04);
+  opacity: 0;
+  transition: transform 900ms var(--ease-out), opacity 650ms var(--ease-soft);
 }
 
 .btn {
@@ -1863,9 +2085,10 @@ textarea:focus {
 .load-status {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   min-height: 16px;
-  margin-top: 18px;
+  margin-top: 16px;
   color: var(--ivory-faint);
   font-family: var(--serif-zh);
   font-size: 8.5px;
@@ -1908,19 +2131,20 @@ textarea:focus {
 .intro__legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 17px;
-  margin-top: 27px;
+  justify-content: center;
+  gap: 7px 15px;
+  margin-top: 20px;
   list-style: none;
-  color: rgba(248, 240, 221, 0.45);
+  color: rgba(248, 240, 221, 0.42);
   font-family: var(--serif-zh);
   font-size: 8.5px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.07em;
 }
 
 .intro__legend li {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
 }
 
 .legend-dot {
@@ -1929,22 +2153,6 @@ textarea:focus {
   border-radius: 50%;
   background: var(--gold);
   box-shadow: 0 0 6px rgba(255, 217, 140, 0.35);
-}
-
-.privacy {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 32px;
-  color: rgba(248, 240, 221, 0.3);
-  font-family: var(--serif-zh);
-  font-size: 8px;
-  letter-spacing: 0.1em;
-}
-
-.privacy span {
-  color: var(--gold-dim);
-  font-size: 10px;
 }
 
 .intro__coordinates {
@@ -2192,28 +2400,66 @@ textarea:focus {
   letter-spacing: 0.08em;
 }
 
-/* subtle intro entrance */
-.intro:not(.is-leaving) .intro__ornament,
-.intro:not(.is-leaving) .intro__eyebrow,
-.intro:not(.is-leaving) .intro h1,
-.intro:not(.is-leaving) .intro__lead,
-.intro:not(.is-leaving) .intro__actions,
+/* 请帖入场：卡片自下浮起，内部元素依次浮现 */
+.intro:not(.is-leaving) .invite {
+  animation: inviteIn 1100ms var(--ease-out) both;
+}
+.intro:not(.is-leaving) .invite__seal {
+  animation: sealIn 900ms 260ms var(--ease-out) both, sealGlow 3.6s 1200ms ease-in-out infinite;
+}
+.intro:not(.is-leaving) .invite__eyebrow,
+.intro:not(.is-leaving) .invite__to,
+.intro:not(.is-leaving) .invite__title,
+.intro:not(.is-leaving) .invite__rule,
+.intro:not(.is-leaving) .invite__lead,
+.intro:not(.is-leaving) .invite__actions,
 .intro:not(.is-leaving) .load-status,
 .intro:not(.is-leaving) .intro__legend,
-.intro:not(.is-leaving) .privacy {
-  animation: introRise 1200ms var(--ease-out) both;
+.intro:not(.is-leaving) .invite__foot,
+.intro:not(.is-leaving) .invite__sign {
+  animation: introRise 1000ms var(--ease-out) both;
+}
+.intro:not(.is-leaving) .invite__eyebrow { animation-delay: 320ms; }
+.intro:not(.is-leaving) .invite__to { animation-delay: 400ms; }
+.intro:not(.is-leaving) .invite__title { animation-delay: 470ms; }
+.intro:not(.is-leaving) .invite__rule { animation-delay: 580ms; }
+.intro:not(.is-leaving) .invite__lead { animation-delay: 640ms; }
+.intro:not(.is-leaving) .invite__actions { animation-delay: 760ms; }
+.intro:not(.is-leaving) .load-status { animation-delay: 860ms; }
+.intro:not(.is-leaving) .intro__legend { animation-delay: 920ms; }
+.intro:not(.is-leaving) .invite__foot { animation-delay: 980ms; }
+.intro:not(.is-leaving) .invite__sign { animation-delay: 1040ms; }
+
+/* 签收 / 离场时取消入场动画（animation 的 fill 会盖过普通声明），让过渡接管 */
+.intro.is-signing .invite,
+.intro.is-leaving .invite,
+.intro.is-signing .invite__seal,
+.intro.is-signing .invite__content,
+.intro.is-signing .invite__eyebrow,
+.intro.is-signing .invite__to,
+.intro.is-signing .invite__title,
+.intro.is-signing .invite__rule,
+.intro.is-signing .invite__lead,
+.intro.is-signing .invite__actions,
+.intro.is-signing .load-status,
+.intro.is-signing .intro__legend,
+.intro.is-signing .invite__foot,
+.intro.is-signing .invite__sign {
+  animation: none;
 }
 
-.intro:not(.is-leaving) .intro__eyebrow { animation-delay: 100ms; }
-.intro:not(.is-leaving) .intro h1 { animation-delay: 180ms; }
-.intro:not(.is-leaving) .intro__lead { animation-delay: 320ms; }
-.intro:not(.is-leaving) .intro__actions { animation-delay: 430ms; }
-.intro:not(.is-leaving) .load-status { animation-delay: 530ms; }
-.intro:not(.is-leaving) .intro__legend { animation-delay: 600ms; }
-.intro:not(.is-leaving) .privacy { animation-delay: 680ms; }
+@keyframes inviteIn {
+  from { opacity: 0; transform: translateY(26px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes sealIn {
+  from { opacity: 0; transform: scale(1.6) rotate(-14deg); }
+  to { opacity: 1; transform: scale(1) rotate(0deg); }
+}
 
 @keyframes introRise {
-  from { opacity: 0; transform: translateY(14px); }
+  from { opacity: 0; transform: translateY(12px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
@@ -2228,8 +2474,9 @@ textarea:focus {
     width: 218px;
   }
 
-  .intro__content {
-    width: min(560px, 55vw);
+  .invite {
+    width: min(560px, 86vw);
+    padding: 54px 44px 36px;
   }
 }
 
@@ -2268,15 +2515,11 @@ textarea:focus {
   }
 
   .intro {
-    padding-left: 7vw;
+    padding: 46px 20px 40px;
   }
 
-  .intro__content {
-    width: min(530px, 60vw);
-  }
-
-  .intro__zh {
-    font-size: clamp(49px, 7vw, 72px);
+  .invite__title {
+    font-size: clamp(28px, 5vw, 36px);
   }
 
   .intro__scroll,
@@ -2409,55 +2652,69 @@ textarea:focus {
   }
 
   .intro {
-    justify-content: center;
-    align-items: center;
-    padding: 26px 24px 80px;
+    padding: 40px 16px 30px;
   }
 
   .intro__shade {
     background:
-      radial-gradient(ellipse at 50% 45%, rgba(2, 8, 5, 0.58), rgba(2, 8, 5, 0.91) 72%),
-      linear-gradient(180deg, rgba(2, 7, 4, 0.18), rgba(2, 7, 4, 0.45));
+      radial-gradient(ellipse 90% 55% at 50% 36%, rgba(30, 52, 60, 0.42), transparent 70%),
+      radial-gradient(ellipse 80% 40% at 50% 104%, rgba(140, 86, 38, 0.2), transparent 70%),
+      linear-gradient(180deg, #040a11 0%, #02060b 55%, #040a0c 100%);
   }
 
-  .intro__content {
+  .invite {
     width: 100%;
-    max-width: 410px;
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+    max-width: 420px;
+    margin-top: 20px;
+    padding: 48px 24px 28px;
   }
 
-  .intro__ornament {
-    width: 116px;
-    margin-bottom: 18px;
+  .invite__seal {
+    width: 66px;
+    height: 66px;
+    margin-left: -33px;
+    top: -30px;
   }
 
-  .intro__eyebrow {
-    margin-bottom: 12px;
+  .invite__seal svg {
+    width: 28px;
+    height: 28px;
   }
 
-  .intro__zh {
-    font-size: clamp(48px, 14vw, 65px);
-    letter-spacing: 0.09em;
+  .invite__eyebrow {
+    font-size: 10.5px;
+    letter-spacing: 0.2em;
   }
 
-  .intro__en {
-    font-size: 26px;
+  .invite__eyebrow span {
+    width: 26px;
   }
 
-  .intro__lead {
-    margin-top: 19px;
+  .invite__to {
+    margin-top: 18px;
+    font-size: 12px;
+  }
+
+  .invite__title {
+    margin-top: 12px;
+    font-size: clamp(26px, 7.4vw, 32px);
+    letter-spacing: 0.11em;
+    text-indent: 0.11em;
+  }
+
+  .invite__rule {
+    margin-top: 16px;
+  }
+
+  .invite__lead {
+    margin-top: 14px;
     font-size: 11.5px;
     line-height: 1.95;
-    letter-spacing: 0.12em;
+    letter-spacing: 0.1em;
   }
 
-  .intro__actions {
-    flex-direction: column;
-    width: 100%;
-    margin-top: 25px;
+  .invite__actions {
+    margin-top: 22px;
     gap: 10px;
   }
 
@@ -2473,20 +2730,23 @@ textarea:focus {
   }
 
   .load-status {
-    justify-content: center;
-    margin-top: 15px;
+    margin-top: 14px;
   }
 
   .intro__legend {
-    justify-content: center;
-    gap: 7px 13px;
-    margin-top: 19px;
+    gap: 6px 12px;
+    margin-top: 16px;
     font-size: 8px;
   }
 
-  .privacy {
-    margin-top: 22px;
-    font-size: 7px;
+  .invite__foot {
+    margin-top: 16px;
+    font-size: 7.5px;
+  }
+
+  .invite__sign {
+    margin-top: 16px;
+    font-size: 9px;
   }
 
   .memory-panel {
@@ -2579,16 +2839,26 @@ textarea:focus {
 }
 
 @media (max-width: 390px) {
-  .intro__zh {
-    font-size: 46px;
+  .invite {
+    padding: 44px 18px 24px;
   }
 
-  .intro__lead {
+  .invite__title {
+    font-size: 24px;
+    letter-spacing: 0.09em;
+    text-indent: 0.09em;
+  }
+
+  .invite__lead {
     font-size: 10.5px;
   }
 
   .intro__legend {
     display: none;
+  }
+
+  .invite__actions .btn--primary {
+    min-width: 0;
   }
 
   .camera-panel {
@@ -2598,36 +2868,46 @@ textarea:focus {
 
 @media (max-height: 700px) and (min-width: 721px) {
   .intro {
-    padding-top: 35px;
-    padding-bottom: 35px;
+    padding-top: 30px;
+    padding-bottom: 30px;
   }
 
-  .intro__ornament {
-    margin-bottom: 14px;
-  }
-
-  .intro__lead {
+  .invite {
     margin-top: 16px;
+    padding: 48px 48px 26px;
   }
 
-  .intro__actions {
-    margin-top: 22px;
+  .invite__to {
+    margin-top: 14px;
+  }
+
+  .invite__title {
+    margin-top: 10px;
+    font-size: 32px;
+  }
+
+  .invite__rule {
+    margin-top: 12px;
+  }
+
+  .invite__lead {
+    margin-top: 10px;
+  }
+
+  .invite__actions {
+    margin-top: 18px;
   }
 
   .intro__legend {
-    margin-top: 17px;
+    margin-top: 12px;
   }
 
-  .privacy {
-    margin-top: 17px;
+  .invite__foot {
+    margin-top: 10px;
   }
 
-  .intro__zh {
-    font-size: 58px;
-  }
-
-  .intro__en {
-    font-size: 27px;
+  .invite__sign {
+    margin-top: 12px;
   }
 
   .camera-panel {
@@ -2656,7 +2936,7 @@ textarea:focus {
   .brand-mark svg,
   .gesture-pill__orb::before,
   .gesture-pill__orb::after,
-  .intro__ornament svg,
+  .invite__seal,
   .photo-viewer__halo,
   .photo-viewer__orbit {
     animation: none !important;
@@ -3301,34 +3581,6 @@ textarea:focus {
 /* ============================================================
    新手引导（2026-11-21）
    ============================================================ */
-/* 开场页：一句话速览 */
-.intro__guide {
-  margin-top: 16px;
-  padding: 11px 15px;
-  border: 1px solid var(--line);
-  border-left: 2px solid var(--gold-dim);
-  border-radius: 4px 12px 12px 4px;
-  background: rgba(255, 224, 160, 0.035);
-  max-width: 620px;
-}
-.intro__guide-tag {
-  display: inline-block;
-  color: var(--gold);
-  font-family: var(--sans);
-  font-size: 8px;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-}
-.intro__guide p {
-  margin-top: 5px;
-  color: var(--ivory-soft);
-  font-family: var(--serif-zh);
-  font-size: 9.5px;
-  line-height: 1.85;
-  letter-spacing: 0.06em;
-}
-.intro__guide b { color: var(--gold-bright); font-weight: 400; }
-
 /* 进入体验后的首次引导卡 */
 .welcome-card {
   position: absolute;

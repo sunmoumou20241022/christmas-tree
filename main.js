@@ -1939,6 +1939,7 @@ function applyTheme(index) {
   paintSky(T);
   paintYard(T);
   paintSanta(T);
+  paintReveal(T);
   if (snowUniforms) snowUniforms.uColor.value.setHex(T.snow);
   if (scene) {
     scene.background.setHex(T.bg);
@@ -2183,32 +2184,54 @@ const SKY_FRAG = `
     float cloud = fbm(vec2(az * 2.4, h * 5.5 + 3.0));
     col += uHaze * mw * (0.3 + 0.7 * cloud) * 0.3 * smoothstep(0.0, 0.12, h);
 
-    // 极光：沿方位角起伏的两道竖向光幕（下沿清晰、向上拖出竖条纹）
-    float t = uTime * 0.045;
-    float nRay = fbm(vec2(az * 3.0 + t, 1.3));
-    float nSeg = fbm(vec2(az * 1.1 - t * 0.6, 2.7));
-    float aur = 0.0;
-    for (int i = 0; i < 2; i++) {
+    // 极光：3 道沿方位角舒展的光幕。
+    // 真实极光的几个特征：下沿清晰、向上拉出竖条光柱（越往上越斜、缓慢流动）、
+    // 亮度沿帘面成段起伏、底部青绿而顶部偏紫，整条帘子像被风吹动一样缓慢起伏。
+    float t = uTime * 0.05;
+    vec3 aurSum = vec3(0.0);
+    vec3 cHigh = mix(uAurB, vec3(0.72, 0.42, 0.95), 0.55);   // 帘顶的紫调
+    for (int i = 0; i < 3; i++) {
       float fi = float(i);
-      float base = 0.34 + fi * 0.12
-        + 0.07 * sin(az * (1.6 + fi * 0.7) + t * 1.6 + fi * 2.3)
-        + 0.03 * sin(az * 4.1 - t * 2.1 + fi);
-      float below = base - h;
-      float mask = smoothstep(-0.03, 0.035, below) * exp(-max(below, 0.0) * 8.0);
-      // 竖向微光沿高度向上流动，光幕不是静止条纹
-      float flow = 0.5 + 0.5 * sin(h * 38.0 - uTime * 1.9 + az * 8.0 + fi * 2.0);
-      float rays = 0.5 + 0.5 * sin(az * (46.0 + fi * 14.0) + nRay * 9.0 + fi * 2.1 + t * 1.2 + flow * 0.9);
-      rays = pow(rays, 2.2);
-      float seg = smoothstep(0.18, 0.72, fract(nSeg * 1.37 + fi * 0.41));
-      aur += mask * (0.22 + 0.78 * rays) * seg * (0.8 - 0.3 * fi);
+      float spd = 0.55 + fi * 0.22;
+      // 帘底高度：大尺度起伏 + 中尺度褶皱，随方位角与时间缓慢漂移
+      float fold = 0.080 * sin(az * (1.2 + fi * 0.30) + t * spd * 1.3 + fi * 2.1)
+                 + 0.044 * sin(az * (2.6 + fi * 0.45) - t * spd * 1.0 + fi * 4.3)
+                 + 0.022 * sin(az * (5.3 + fi * 0.80) + t * spd * 2.0 + fi);
+      float base = 0.265 + fi * 0.095 + fold;
+      float dy = h - base;                       // > 0 表示在帘底之上
+      // 下沿锐利、向上指数衰减：帘子薄而清楚，三道之间留出夜空
+      float hk = 7.4 + fi * 2.0;
+      float curtain = smoothstep(-0.008, 0.012, dy) * exp(-max(dy, 0.0) * hk);
+      // 竖条光柱：随高度倾斜（帘面被拉开的感觉），粗细两层噪声叠加后拉高对比
+      float tilt = dy * (2.2 + 1.0 * sin(az * 2.1 + fi * 1.7 + t * 0.8));
+      float n1 = noise(vec2((az + tilt * 0.10) * 13.0 + fi * 11.3 + t * 0.30, 3.1 + fi * 2.7 + dy * 0.9));
+      float n2 = noise(vec2((az + tilt * 0.18) * 38.0 - fi * 4.7 + t * 0.85, 7.4 + dy * 1.8));
+      float rays = smoothstep(0.30, 0.78, n1 * 0.55 + n2 * 0.45);
+      rays = 0.16 + 0.84 * rays;
+      // 沿帘面的亮度分段：有的地方亮、有的地方淡，并随时间缓慢移动
+      float seg = noise(vec2(az * 1.05 + fi * 3.7 - t * spd * 0.5, 1.7 + fi))
+                + 0.5 * noise(vec2(az * 2.2 - fi * 1.9 + t * spd * 0.3, 5.2 + fi));
+      seg = smoothstep(0.34, 0.95, seg);
+      // 沿高度向上飘的微光
+      float shimmer = 0.80 + 0.20 * sin(dy * 54.0 - uTime * (1.7 + fi * 0.4) + az * 9.0 + n1 * 5.0);
+      float a = curtain * rays * seg * shimmer * (1.0 - fi * 0.14);
+      // 帘底贴着一条更亮的光边（极光最亮处就在下沿）
+      float rim = exp(-max(dy, 0.0) * 62.0) * smoothstep(-0.006, 0.010, dy);
+      a += rim * (0.35 + 0.65 * rays) * seg * 0.55;
+      // 颜色：帘底主题青绿 → 中段亮色 → 帘顶偏紫
+      float grad = clamp(dy * (3.4 + fi * 0.8), 0.0, 1.0);
+      vec3 ac = mix(uAurA, uAurB, smoothstep(0.0, 0.36, grad));
+      ac = mix(ac, cHigh, smoothstep(0.52, 1.0, grad) * 0.62);
+      aurSum += ac * a;
+      // 帘底的一条柔光带（极光最亮的部分贴着下沿）
+      aurSum += mix(uAurA, uAurB, 0.35) * exp(-abs(dy) * 34.0) * 0.14 * seg * (0.45 + 0.55 * rays);
     }
-    aur *= smoothstep(0.08, 0.22, h);
-    // 强度随时间呼吸 + 偶发增强；色带随时间缓慢偏移
-    float breathe = 0.72 + 0.28 * sin(uTime * 0.21 + 1.4);
-    float surge = pow(0.5 + 0.5 * sin(uTime * 0.11 + 2.1), 4.0);
-    float amp = uAurora * (0.5 + 0.5 * breathe + 0.85 * surge);
-    vec3 aurCol = mix(uAurA, uAurB, clamp(h * 1.5 + 0.3 * sin(uTime * 0.17 + az * 0.7), 0.0, 1.0));
-    col += aurCol * max(aur, 0.0) * amp;
+    // 贴地压暗、天顶淡出，避免极光压住远山或糊满天顶
+    aurSum *= smoothstep(0.04, 0.15, h) * (1.0 - smoothstep(0.78, 0.96, h));
+    // 强度随时间呼吸 + 偶发增强
+    float breathe = 0.70 + 0.30 * sin(uTime * 0.19 + 1.4);
+    float surge = pow(0.5 + 0.5 * sin(uTime * 0.083 + 2.1), 4.0);
+    col += aurSum * uAurora * (0.75 + 0.45 * breathe + 1.15 * surge);
 
     gl_FragColor = vec4(col, 1.0);
   }
@@ -2634,7 +2657,7 @@ function buildSky() {
 
   /* ---- ① 天穹 ---- */
   skyUniforms = {
-    uTime: { value: 0 }, uAurora: { value: 0.21 },
+    uTime: { value: 0 }, uAurora: { value: 0.30 },
     uZenith: { value: new THREE.Color(T.sky.zenith) },
     uMid: { value: new THREE.Color(T.sky.mid) },
     uHorizon: { value: new THREE.Color(T.sky.horizon) },
@@ -3402,12 +3425,52 @@ const COMPOSITE_FRAG = `
   uniform float uExposure;
   uniform float uTight;
   uniform float uWide;
+  uniform float uReveal;        // 0..1 光幕自下而上揭示的进度；>=1 表示已完全揭开
+  uniform float uRevealTime;
+  uniform vec3 uRevealColor;
   varying vec2 vUv;
+
+  float rhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+  float rnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(rhash(i), rhash(i + vec2(1.0, 0.0)), u.x),
+               mix(rhash(i + vec2(0.0, 1.0)), rhash(i + vec2(1.0, 1.0)), u.x), u.y);
+  }
+
   void main() {
-    vec3 c = texture2D(tScene, vUv).rgb;
-    c += texture2D(tBloomTight, vUv).rgb * uTight;
-    c += texture2D(tBloomWide, vUv).rgb * uWide;
-    gl_FragColor = vec4(c * uExposure, 1.0);
+    vec2 uv = vUv;
+    // 光幕前沿：线性上升 + 中间略高（像穹顶一样先把树包住）+ 轻微起伏
+    float wave = 0.030 * sin(uv.x * 9.0 + uRevealTime * 1.3)
+               + 0.016 * sin(uv.x * 23.0 - uRevealTime * 2.1)
+               + 0.010 * sin(uv.x * 47.0 + uRevealTime * 3.4);
+    float dome = 0.075 * (1.0 - pow(abs(uv.x - 0.5) * 2.0, 1.6));
+    float edge = uReveal * 1.42 - 0.16 + dome + wave;
+    float below = edge - uv.y;       // > 0 表示在前沿之下（已被光照亮）
+    float vis = smoothstep(-0.012, 0.03, below);
+    float glowAmt = smoothstep(0.0, 0.05, uReveal) * (1.0 - smoothstep(0.86, 1.0, uReveal));
+
+    // 贴近前沿的轻微纵向折射，让画面像隔着热浪浮出来
+    vec2 dis = vec2(0.0, 0.006 * exp(-abs(below) * 26.0) * sin(uv.x * 30.0 + uRevealTime * 2.4));
+    vec3 c = texture2D(tScene, uv + dis).rgb;
+    c += texture2D(tBloomTight, uv + dis).rgb * uTight;
+    c += texture2D(tBloomWide, uv + dis).rgb * uWide;
+    c *= uExposure;
+
+    // 光幕前沿：亮带 + 竖向光线 + 柔和外晕（线性 HDR 里叠加，色调映射后自然出白芯）
+    float band = exp(-abs(below) * 46.0);
+    float halo = exp(-abs(below) * 9.0);
+    float rays = 0.55 + 0.45 * rnoise(vec2(uv.x * 58.0 + uRevealTime * 0.7, 3.0 + uRevealTime * 0.5));
+    rays *= 0.7 + 0.3 * rnoise(vec2(uv.x * 19.0 - uRevealTime * 0.4, 9.0));
+    vec3 lightCol = uRevealColor * (band * 1.75 * rays + halo * 0.16 * rays);
+
+    // 光幕之上留一层极暗的夜色而不是纯黑，避免硬边
+    vec3 night = vec3(0.004, 0.008, 0.016);
+    c = mix(night, c, vis);
+    c += lightCol * glowAmt;
+    c += uRevealColor * halo * 0.10 * glowAmt * vis;
+
+    gl_FragColor = vec4(c, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -3447,6 +3510,9 @@ function buildComposite() {
     uExposure: { value: renderer.toneMappingExposure },
     uTight: { value: BLOOM_TIGHT },
     uWide: { value: BLOOM_WIDE },
+    uReveal: { value: 1 },
+    uRevealTime: { value: 0 },
+    uRevealColor: { value: new THREE.Color(0xffe2b0) },
   }, true);
   return true;
 }
@@ -3524,12 +3590,17 @@ function renderFrame() {
   // ③ 合成：场景 + 两级 bloom，对总和做一次 ACES 色调映射 + sRGB 编码
   matComposite.uniforms.uTight.value = useBloom ? BLOOM_TIGHT : 0;
   matComposite.uniforms.uWide.value = useBloom ? BLOOM_WIDE : 0;
+  matComposite.uniforms.uReveal.value = revealCur;
+  matComposite.uniforms.uRevealTime.value = elapsed;
+  matComposite.uniforms.uRevealColor.value.copy(revealColor);
   const _p1 = PERF_ON ? performance.now() : 0;
   renderPass(matComposite, null);
   if (PERF_ON) perfMark("pass:composite", _p1);
 
   // ④ 照片层直接上屏。scene.background 会强制清屏，所以这一趟要先把背景摘掉，
   //    并关掉 autoClear，否则刚合成好的画面会被背景色覆盖。
+  //    光幕揭示期间先不画照片（它在合成遮罩之外），等光幕完全揭开后再逐张挂上。
+  if (revealCur < 1) return;
   const bg = scene.background;
   scene.background = null;
   renderer.autoClear = false;
@@ -3541,6 +3612,104 @@ function renderFrame() {
   camera.layers.set(0);
   scene.background = bg;
   renderer.autoClear = true;
+}
+
+/* ============================================================
+   三·五、开场光幕：一束自下而上围着场景升起的暖光
+   - 合成着色器里的 uReveal 负责屏幕空间的揭示遮罩与前沿亮带；
+   - 这里再放一圈 3D 光幕圆柱（加法混合、竖向光柱 + 亮边），与遮罩同步上升，
+     让光不只是屏幕特效，而是真的从雪地一路扫上去、绕着树与庭院升起来。
+   ------------------------------------------------------------ */
+const REVEAL_DUR = 3.4;
+const REVEAL_BEAM_H = 36;
+const reveal = { active: false, t: 0 };
+let revealCur = 1;              // 0..1：揭示进度（初始 1，未播开场时场景完整可见）
+let revealBeam = null, revealMat = null;
+const revealColor = new THREE.Color(0xffe2b0);
+
+const REVEAL_BEAM_VERT = `
+  varying float vH;
+  varying float vU;
+  void main() {
+    vH = clamp(position.y / ${REVEAL_BEAM_H}.0 + 0.5, 0.0, 1.0);
+    vU = uv.x;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+const REVEAL_BEAM_FRAG = `
+  precision highp float;
+  uniform float uTime;
+  uniform float uStrength;
+  uniform vec3 uColor;
+  varying float vH;
+  varying float vU;
+  float hash(float n) { return fract(sin(n) * 43758.5453); }
+  float noise1(float x) {
+    float i = floor(x), f = fract(x);
+    float u = f * f * (3.0 - 2.0 * f);
+    return mix(hash(i), hash(i + 1.0), u);
+  }
+  void main() {
+    float h = vH;
+    // 竖向光柱：沿弧面粗细两层光条叠加，并随时间缓慢向上流动
+    float n1 = noise1(vU * 30.0 + uTime * 0.30);
+    float n2 = noise1(vU * 86.0 - uTime * 0.65 + 17.0);
+    float rays = 0.30 + 0.70 * (n1 * 0.6 + n2 * 0.4);
+    float body = exp(-h * 4.2);          // 向上快速衰减
+    float rim = exp(-h * 28.0);          // 贴着底边的一条亮环
+    float flow = 0.82 + 0.18 * sin(h * 24.0 - uTime * 2.2 + vU * 14.0);
+    // 弧面两端渐隐，避免出现竖直的硬切边
+    float edgeFade = smoothstep(0.0, 0.16, vU) * smoothstep(1.0, 0.84, vU);
+    float a = (body * 0.55 + rim * 1.05) * rays * flow * edgeFade * uStrength;
+    gl_FragColor = vec4(uColor * a, 1.0);
+  }
+`;
+
+function buildRevealBeam() {
+  // 只取朝向树后方的约 140° 弧面：光像一面竖起来的帘子，从树后绕着树升上去
+  const geo = new THREE.CylinderGeometry(12.0, 13.0, REVEAL_BEAM_H, 80, 1, true, Math.PI * 0.61, Math.PI * 0.78);
+  revealMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uStrength: { value: 0 },
+      uColor: { value: revealColor.clone() },
+    },
+    vertexShader: REVEAL_BEAM_VERT,
+    fragmentShader: REVEAL_BEAM_FRAG,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: false,
+  });
+  revealBeam = new THREE.Mesh(geo, revealMat);
+  revealBeam.name = "reveal-beam";
+  revealBeam.frustumCulled = false;
+  revealBeam.renderOrder = 4;
+  revealBeam.position.y = REVEAL_BEAM_H * 0.5 - 12;
+  scene.add(revealBeam);
+  paintReveal(theme());
+}
+
+/** 主题换色：光幕与合成前沿取主题辉光与白混合的暖色 */
+function paintReveal(T) {
+  revealColor.setHex(T.glow).lerp(new THREE.Color(0xffffff), 0.42);
+  if (revealMat) revealMat.uniforms.uColor.value.copy(revealColor);
+}
+
+function updateReveal(time) {
+  if (!revealBeam) return;
+  if (revealCur >= 1) {
+    if (revealMat.uniforms.uStrength.value !== 0) revealMat.uniforms.uStrength.value = 0;
+    return;
+  }
+  // 光幕底边从雪地以下一路升到夜空之上，并随进度略微外扩（「围着」场景升起来）
+  const baseY = lerp(-12, 30, revealCur);
+  revealBeam.position.y = baseY + REVEAL_BEAM_H * 0.5;
+  const s = 0.82 + 0.2 * revealCur;
+  revealBeam.scale.set(s, 1, s);
+  revealMat.uniforms.uTime.value = time;
+  revealMat.uniforms.uStrength.value = smoothstep(0, 0.06, revealCur) * (1 - smoothstep(0.8, 1, revealCur));
 }
 
 /* ============================================================
@@ -3801,17 +3970,19 @@ export function highlightPhoto(id, on) {
 export function playEntrance() {
   if (!camera || !controls) return;
   introCur = 0;
+  // 开场光幕：从雪地以下自下而上扫过，把树、庭院与夜空慢慢照出来
+  reveal.active = true;
+  reveal.t = 0;
+  revealCur = 0;
   const to = camera.position.clone();
   const from = to.clone().multiplyScalar(0.66);
   from.y = to.y - 1.5;
   camera.position.copy(from);
   camera.lookAt(controls.target);
   controls.enabled = false;
-  entrance = { from, to, t: 0, dur: 2.6 };
-  photoObjects.forEach((o, i) => {
-    o.enterStart = elapsed + 0.35 + i * 0.055;
-    o.enterDur = 0.95;
-  });
+  entrance = { from, to, t: 0, dur: 3.4 };
+  // 照片等光幕完全揭开后再逐张挂上（enterStart 在揭示结束时统一分配）
+  photoObjects.forEach((o) => { o.enterStart = -1; });
 }
 
 /* ============================================================
@@ -3896,6 +4067,22 @@ function animate() {
   const _showMs = PERF_ON ? performance.now() - _s0 : 0;
   const showEnv = show.active ? Math.sin(clamp(show.t / SHOW.dur) * Math.PI) : 0;
 
+  // 开场光幕进度：屏幕遮罩与 3D 光幕共用同一个 revealCur
+  if (reveal.active) {
+    reveal.t += dt;
+    if (reveal.t >= REVEAL_DUR) {
+      reveal.active = false;
+      revealCur = 1;
+      // 光幕揭开后照片再按顺序错峰挂上
+      photoObjects.forEach((o, i) => {
+        o.enterStart = elapsed + 0.15 + i * 0.06;
+        o.enterDur = 0.95;
+      });
+    } else {
+      revealCur = reveal.t / REVEAL_DUR;
+    }
+  }
+
   // 手势 → 形态
   let target = smoothstep(0.16, 0.82, gesture.openness);
   if (!gesture.handPresent) target = 0;
@@ -3951,6 +4138,7 @@ function animate() {
   updateSky(dt, time, sceneFade);
   updateYard(time);
   updateSanta(dt, time, sceneFade);
+  updateReveal(time);
 
   // 光环随散开淡入并反向缓慢旋转（跟随整体淡出）
   ringGroup.children.forEach(r => {
@@ -3986,7 +4174,8 @@ function animate() {
     camera.lookAt(controls.target);
     if (p >= 1) { entrance = null; controls.enabled = true; }
   }
-  introCur = Math.min(1, introCur + dt / 1.5);
+  // 场景本体很快到全亮（0.6 秒）：开场的「慢慢出来」交给光幕遮罩（revealCur）负责
+  introCur = Math.min(1, introCur + dt / 0.6);
   if (!entrance) controls.update();
   const _r0 = PERF_ON ? performance.now() : 0;
   renderFrame();
@@ -4238,6 +4427,7 @@ function buildScene() {
   _tb = performance.now(); buildTreeParticles(); perfMark("particles", _tb);
   _tb = performance.now(); buildGroundRings(); perfMark("rings", _tb);
   _tb = performance.now(); buildTopHeart(); perfMark("heart", _tb);
+  _tb = performance.now(); buildRevealBeam(); perfMark("reveal", _tb);
   _tb = performance.now(); const linear = buildComposite(); perfMark("composite", _tb);
 
   // 照片由 app.js 在启动时从 /api/photos 自动加载，这里不再塞默认示例图。
@@ -4266,7 +4456,7 @@ function buildScene() {
   bindPhotoPicking();
 
   bootLog = `✅ 螺旋发光粒子场景就绪（画质 ${quality.name} · ${quality.particles} 粒子 · DPR ${quality.dpr} · ${linear ? "线性累加合成" : "直接渲染"}）`;
-  if (PERF_ON) window.__xmas = { camera, controls, scene, renderer, triggerMeteorShower, startShow, quality, launchSleigh, launchFireworks, santa };
+  if (PERF_ON) window.__xmas = { camera, controls, scene, renderer, triggerMeteorShower, startShow, quality, launchSleigh, launchFireworks, santa, reveal, playEntrance };
 
   // 预热：先把场景里所有材质的着色器并行编译好，再把整帧真正渲染一次到离屏目标。
   // 若直接渲染第一帧，30 多个着色器程序要现场编译、几何体与纹理要在第一帧上传，
