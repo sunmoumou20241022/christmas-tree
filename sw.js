@@ -1,7 +1,11 @@
 /* A Christmas Wish · Service Worker
  *
  * 缓存策略：
- *   1. 安装时预缓存应用外壳（逐个 add，单个缺失不会拖垮整次安装）
+ *   1. 安装时预缓存应用外壳 + 默认相册（逐个 add，单个缺失不会拖垮整次安装）
+ *      · 应用外壳：页面、脚本、样式、字体、图标、vendor（three / qrcode）…
+ *      · 默认相册：photos/photos.json 与其中声明的 24 张默认照片（约 2.5MB）
+ *        —— 离线时默认相册也完整可用；用户自己上传的照片仍只在运行时按
+ *        下面的图片 cache-first 策略缓存，不进入预缓存清单。
  *   2. 页面导航：网络优先 → 成功写回缓存；失败回退缓存的 index.html → offline.html
  *   3. 静态资源（js/css/fonts/vendor/icons/manifest/json…）：stale-while-revalidate
  *   4. 图片（photos/ 与根目录图片）：cache-first，未命中再走网络并写入缓存
@@ -11,7 +15,7 @@
  *       旧版本缓存在 activate 阶段会被自动清理。
  */
 
-const VERSION = "xmas-v1";
+const VERSION = "xmas-v2";
 const CACHE_PREFIX = "xmas-";
 const CACHE_NAME = VERSION;
 
@@ -42,6 +46,33 @@ const PRECACHE = [
   "./fonts/outfit-latin-500-normal.woff2",
   "./vendor/three/three.module.js",
   "./vendor/three/OrbitControls.js",
+  "./vendor/qrcode/qrcode.js",
+  /* 默认相册：清单 + photos/photos.json 声明的全部照片（顺序与清单一致） */
+  "./photos/photos.json",
+  "./photos/mmexport1732261348100.jpg",
+  "./photos/IMG_20241231_223431.jpg",
+  "./photos/IMG_20250307_182308.jpg",
+  "./photos/IMG_20250406_153445.jpg",
+  "./photos/IMG_20260509_145611_Burst10.jpg",
+  "./photos/IMG_20260509_145843_Burst03.jpg",
+  "./photos/IMG_20261007_180528.jpg",
+  "./photos/inedit_1753208153310.jpg",
+  "./photos/mmexport1736429356157.jpg",
+  "./photos/mmexport1740126893778.jpg",
+  "./photos/mmexport1776686100049.jpg",
+  "./photos/mmexport1776686102056.jpg",
+  "./photos/mmexport1776686104205.jpg",
+  "./photos/mmexport1776686106255.jpg",
+  "./photos/mmexport1776686108186.jpg",
+  "./photos/mmexport1776686110194.jpg",
+  "./photos/mmexport1776686112074.jpg",
+  "./photos/mmexport1776686116452.jpg",
+  "./photos/mmexport1787124636366.jpg",
+  "./photos/mmexport1787124643904.jpg",
+  "./photos/mmexport1787124646554.jpg",
+  "./photos/mmexport1787124670863.jpg",
+  "./photos/mmexport1787124673694.jpg",
+  "./photos/mmexport1787124678475.jpg",
 ];
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 单张图片缓存上限 5MB，避免异常大图撑爆配额

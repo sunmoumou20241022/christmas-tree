@@ -820,12 +820,15 @@ const _ornDummy = new THREE.Object3D();
  * 静止时也保留一层极轻的风摆（按高度分相位，越高摆得越明显，散开时渐弱）；
  * 低档位与 reduced-motion 下不摆，退回「只在进度变化时重算」。
  */
+// 每帧复用同一个 Set，避免 60fps 下持续产生短命对象
+const _ornDirty = new Set();
 function updateOrnaments(k, time = 0) {
   if (!ornaments) return;
-  const swayOn = !REDUCED_MOTION && time > 0 && quality.tier < 2;
+  const swayOn = !REDUCED_MOTION && !LITE_MODE && time > 0 && quality.tier < 2;
   if (!swayOn && Math.abs(k - ornaments.lastK) < 0.0005) return;
   ornaments.lastK = k;
-  const dirty = new Set();
+  const dirty = _ornDirty;
+  dirty.clear();
   const tArr = ornaments.threadAttr ? ornaments.threadAttr.array : null;
   const sinK = Math.sin(Math.PI * k);
   for (const d of ornaments.data) {
@@ -1694,6 +1697,18 @@ function pinnedTier() {
   return i < 0 ? null : i;
 }
 
+/**
+ * ?lite=1：精简模式 —— 给极低端设备 / 省电场景。
+ * 强制最低画质档并关闭自动降档，渲染比例再收 15%，同时停掉自动烟花、流星、
+ * 雪橇、挂饰风摆与待机镜头漂移（用户手动触发的演出不受影响）。
+ */
+const LITE_MODE = (() => {
+  try {
+    const raw = new URLSearchParams(location.search).get("lite");
+    return raw !== null && raw !== "0" && raw !== "false";
+  } catch (e) { return false; }
+})();
+
 const quality = {
   tier: 0,
   particles: 0,
@@ -1736,9 +1751,9 @@ function applyDpr() {
 
 {
   const pinned = pinnedTier();
-  quality.tier = pinned ?? pickInitialTier();
-  quality.auto = pinned === null;
-  quality.scale = 1;
+  quality.tier = LITE_MODE ? 2 : (pinned ?? pickInitialTier());
+  quality.auto = !LITE_MODE && pinned === null;
+  quality.scale = LITE_MODE ? 0.85 : 1;
   const t = QUALITY_TIERS[quality.tier];
   quality.particles = t.particles;
   quality.dpr = budgetDpr(t);
@@ -2005,10 +2020,14 @@ function treeColor(t, out = _tc) {
   return c;
 }
 
+// 换色路径复用的临时对象（主题转场期间每帧调用一次 paintThemeColors）
+const _paintCol = new THREE.Color();
+const _paintDirty = new Set();
+
 /** 粒子着色：按 t 取色 + 按类型分级亮度 + 顶部收光（与构建时同一套规则） */
 function paintTreeParticles() {
   if (!treeColorsArr) return;
-  const c = new THREE.Color();
+  const c = _paintCol;
   for (let i = 0; i < PARTICLE_COUNT; i++) {
     const t = treeTs[i];
     c.copy(treeColor(t));
@@ -2022,7 +2041,7 @@ function paintTreeParticles() {
 /** 枝叶着色：根部亮、梢部暗 */
 function paintFoliage() {
   if (!foliageColorsArr) return;
-  const c = new THREE.Color();
+  const c = _paintCol;
   for (let i = 0; i < foliageTs.length; i++) {
     c.copy(treeColor(foliageTs[i]));
     const o = i * 6;
@@ -2036,8 +2055,9 @@ function paintFoliage() {
 function paintOrnaments(pulseFn) {
   if (!ornaments) return;
   const T = theme();
-  const c = new THREE.Color();
-  const dirty = new Set();
+  const c = _paintCol;
+  const dirty = _paintDirty;
+  dirty.clear();
   for (const d of ornaments.data) {
     if (!d.colorMesh) continue;
     const pal = d.colorMesh === ornaments.gifts ? T.gifts : d.colorMesh === ornaments.lights ? T.lights : T.balls;
@@ -2760,16 +2780,18 @@ function updateSky(dt, time, fade) {
   if (starUniforms) { starUniforms.uTime.value = time; starUniforms.uFade.value = fade; }
   if (glintUniforms) { glintUniforms.uTime.value = time; glintUniforms.uFade.value = fade; }
   if (groundUniforms) groundUniforms.uFade.value = fade;
-  // 流星编队调度
-  meteorTimer -= dt;
-  if (meteorTimer <= 0) {
-    meteorTimer = rand(6, 11);
-    queueBatch(Math.random() < 0.4 ? 1 : 0);
-  }
-  showerTimer -= dt;
-  if (showerTimer <= 0) {
-    showerTimer = rand(38, 72);
-    queueShower();
+  // 流星编队调度（精简模式下不再自动排新流星，已在飞的照常飞完）
+  if (!LITE_MODE) {
+    meteorTimer -= dt;
+    if (meteorTimer <= 0) {
+      meteorTimer = rand(6, 11);
+      queueBatch(Math.random() < 0.4 ? 1 : 0);
+    }
+    showerTimer -= dt;
+    if (showerTimer <= 0) {
+      showerTimer = rand(38, 72);
+      queueShower();
+    }
   }
   for (let i = meteorPending.length - 1; i >= 0; i--) {
     const p = meteorPending[i];
@@ -3118,11 +3140,12 @@ function updateShow(dt) {
 const santa = {
   group: null, reindeer: [], lanternGlow: null, noseGlow: null, reinMat: null,
   trail: null, trailPos: null, trailCol: null, trailParts: [], trailColor: null,
-  emitAcc: 0, active: false, t: 0, dur: 15, dir: 1, lastDir: -1, xr: 40,
+  emitAcc: 0, emitCursor: 0, active: false, t: 0, dur: 15, dir: 1, lastDir: -1, xr: 40,
 };
 let sleighTimer = 9;
 const SANTA_TRAIL_N = 96;
 const _santaV = new THREE.Vector3();
+const _santaFallbackCol = new THREE.Color(1, 0.85, 0.6);
 
 function buildSanta() {
   const g = new THREE.Group();
@@ -3372,13 +3395,15 @@ function launchSleigh(forceDir) {
 
 function updateSanta(dt, time, fade) {
   if (!santa.group) return;
-  // 定时：入场后约 9 秒第一次，此后每 34–58 秒一趟
-  sleighTimer -= dt;
-  if (sleighTimer <= 0) { sleighTimer = rand(34, 58); launchSleigh(); }
+  // 定时：入场后约 9 秒第一次，此后每 34–58 秒一趟（精简模式不再自动起飞）
+  if (!LITE_MODE) {
+    sleighTimer -= dt;
+    if (sleighTimer <= 0) { sleighTimer = rand(34, 58); launchSleigh(); }
+  }
 
   // —— 尾迹粒子：先推进已有的 ——
   const parts = santa.trailParts, pos = santa.trailPos, colArr = santa.trailCol;
-  const baseCol = santa.trailColor || new THREE.Color(1, 0.85, 0.6);
+  const baseCol = santa.trailColor || _santaFallbackCol;
   let anyAlive = false;
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
@@ -3411,11 +3436,18 @@ function updateSanta(dt, time, fade) {
       r.position.y = r.userData.baseY + Math.abs(Math.sin(ph)) * 0.24;
       r.rotation.z = Math.sin(ph) * 0.13;
     }
-    // 尾迹发射：每秒约 72 粒，从雪橇尾部喷出
+    // 尾迹发射：每秒约 58 粒，从雪橇尾部喷出。
+    // 用游标找空闲粒子（原来每粒 parts.find(闭包) 会持续产生短命闭包）
     santa.emitAcc += dt * 58;
     while (santa.emitAcc >= 1) {
       santa.emitAcc -= 1;
-      const p = parts.find((q) => q.life <= 0) || parts[(Math.random() * parts.length) | 0];
+      const nParts = parts.length;
+      let p = null;
+      for (let j = 0; j < nParts; j++) {
+        const idx = (santa.emitCursor + j) % nParts;
+        if (parts[idx].life <= 0) { p = parts[idx]; santa.emitCursor = (idx + 1) % nParts; break; }
+      }
+      if (!p) p = parts[(Math.random() * nParts) | 0];
       _santaV.set(-2.35 + rand(-0.15, 0.25), 0.75 + rand(-0.35, 0.45), rand(-0.35, 0.35)).applyMatrix4(santa.group.matrixWorld);
       p.x = _santaV.x; p.y = _santaV.y; p.z = _santaV.z;
       p.vx = dir * rand(-1.2, 0.2) + rand(-0.35, 0.35);
@@ -4397,7 +4429,7 @@ let lastInteract = -1e9;
 const _driftOff = new THREE.Vector3();
 const _upAxis = new THREE.Vector3(0, 1, 0);
 function applyIdleDrift(time) {
-  if (REDUCED_MOTION || entrance || ptrState.active) return;
+  if (REDUCED_MOTION || LITE_MODE || entrance || ptrState.active) return;
   if (time - lastInteract < 6) return;
   const drift = Math.sin(time * 0.16) * 0.0011 + Math.sin(time * 0.07 + 1.3) * 0.0006;
   _driftOff.copy(camera.position).sub(controls.target).applyAxisAngle(_upAxis, drift);
@@ -4474,9 +4506,11 @@ function animate() {
   updateOrnaments(clamp(spreadCur, 0, 1), time);
   updateLightTwinkle(time);
 
-  // 烟花：定时放一朵，同时推进正在燃放的
-  fwTimer -= dt;
-  if (fwTimer <= 0) { fwTimer = rand(9, 16); launchFireworks(1); }
+  // 烟花：定时放一朵，同时推进正在燃放的（精简模式不再自动放）
+  if (!LITE_MODE) {
+    fwTimer -= dt;
+    if (fwTimer <= 0) { fwTimer = rand(9, 16); launchFireworks(1); }
+  }
   for (const b of fwPool) {
     if (!b.active) continue;
     b.t += dt;
@@ -4860,8 +4894,8 @@ function buildScene() {
 
   bindPhotoPicking();
 
-  bootLog = `✅ 螺旋发光粒子场景就绪（画质 ${quality.name} · ${quality.particles} 粒子 · DPR ${quality.dpr.toFixed(2)} × 渲染比例 ${(quality.scale * 100).toFixed(0)}% · ${linear ? "线性累加合成" : "直接渲染"}）`;
-  if (PERF_ON) window.__xmas = { camera, controls, scene, renderer, triggerMeteorShower, startShow, quality, launchSleigh, launchFireworks, santa, reveal, playEntrance };
+  bootLog = `✅ 螺旋发光粒子场景就绪（画质 ${quality.name} · ${quality.particles} 粒子 · DPR ${quality.dpr.toFixed(2)} × 渲染比例 ${(quality.scale * 100).toFixed(0)}% · ${linear ? "线性累加合成" : "直接渲染"}${LITE_MODE ? " · 精简模式" : ""}）`;
+  if (PERF_ON) window.__xmas = { camera, controls, scene, renderer, triggerMeteorShower, startShow, quality, launchSleigh, launchFireworks, santa, reveal, playEntrance, lite: LITE_MODE };
   // 贺卡导出：同步渲染一帧后立刻取像素。同一任务内浏览器还没合成，绘制缓冲仍在，
   // 所以不需要 preserveDrawingBuffer（常驻开启会拖慢每帧的交换）。
   window.__xmasCapture = () => {

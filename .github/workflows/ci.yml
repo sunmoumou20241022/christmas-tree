@@ -32,6 +32,9 @@ jobs:
       - name: Syntax check (lint:js)
         run: npm run lint:js
 
+      - name: Build bundle (esbuild)
+        run: npm run build
+
       - name: Unit & static tests (vitest)
         run: npm test
 

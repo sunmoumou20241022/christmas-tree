@@ -48,9 +48,9 @@
 - 💌 **可定制的请帖**：`?to=名字&from=落款&msg=一句话` 或同目录 `gift.json`（`{to, from, message}`）可改收礼人、落款与题字；上传的照片、题字与落款存进 IndexedDB / localStorage，下次打开仍在；照片标题按照片 id 持久化，删除照片会同步释放位图与解码任务。
 - 🎵 **音乐盒环境音**：WebAudio 合成的三层结构 —— Fmaj7/Cmaj7 低音铺底、3/4 拍 76 BPM 十六小节音乐盒旋律（带声像与回声）、偶发高音铃音与雪橇铃；全部经总音量节点，受静音开关与页面可见性控制。
 - ♿ **可访问性与适配**：弹层统一 `role="dialog"` + 焦点陷阱 + Esc 关闭 + 焦点归还；`prefers-reduced-motion` 下关闭漂移/风摆并缩短揭示；正文字号不低于 11px、触控目标不小于 40px、弱化文字对比度提高；`noscript` 下仍能看到请帖与祝福；WebGL 上下文丢失时阻止默认行为并提示「正在恢复」，恢复后自动继续。
-- 📲 **PWA：可安装、可离线**：带 Web App Manifest 与 192 / 512 / maskable 图标，Chromium 系浏览器地址栏/工具条会出现「安装」按钮，装到桌面后以独立窗口运行；Service Worker 预缓存应用外壳（页面、脚本、样式、字体、Three.js、图标），断网刷新仍能打开圣诞树（照片图看过的走缓存优先，`.wasm` / `.task` 大模型文件不拦截），导航失败回退 `offline.html`。
-- 💌 **礼物制作器**：右上角「做请帖」打开 `maker.html` —— 填收礼人、落款、一句话寄语，选一套夜色，实时预览请帖卡片，一键复制带 `?theme=&to=&from=&msg=` 的专属链接（或直接点「打开预览」）；草稿自动记在本地。
-- 🔗 **分享这份礼物**：回忆面板底部「分享这份礼物」按当前主题与请帖内容生成链接，移动端优先调起系统分享，桌面端复制到剪贴板。
+- 📲 **PWA：可安装、可离线（连默认相册一起离线）**：带 Web App Manifest 与 192 / 512 / maskable 图标，Chromium 系浏览器工具条会出现「安装」按钮，装到桌面后以独立窗口运行；iOS Safari 不触发安装事件，点「安装」会弹出「分享 → 添加到主屏幕」图文引导（微信 / QQ 内置浏览器不显示）。Service Worker（`xmas-v2`）预缓存应用外壳、`photos/photos.json` 与 24 张默认照片（约 2.5 MB），断网刷新不仅树能打开、默认相册也完整可用（`.wasm` / `.task` 大模型与 `/api/` 不拦截，用户上传的照片仍走图片缓存优先）；检测到新版本就绪时底部浮出「发现新版本 · 点击刷新」；导航失败回退 `offline.html`。
+- 💌 **礼物制作器**：右上角「做请帖」打开 `maker.html` —— 填收礼人、落款、一句话寄语，选一套夜色，实时预览请帖卡片，一键复制带 `?theme=&to=&from=&msg=` 的专属链接（或直接点「打开预览」）；同步生成**分享二维码**（浅底深码保证可扫，可下载 PNG，手机扫一扫直接打开）；草稿自动记在本地。
+- 🔗 **分享这份礼物**：回忆面板底部「分享这份礼物」打开分享弹层：二维码（手机扫码直接打开）、只读链接与一键复制、系统分享按钮（支持 `navigator.share` 的设备才显示）；链接自动携带当前主题与请帖的收礼人 / 落款 / 寄语，Esc / 点遮罩 / 关闭按钮均可关闭并归还焦点。
 - ⌨️ **快捷键速查**：按 `?` 或 `H` 弹出浮层，一页看全八个手势、键盘快捷键与鼠标操作。
 
 ---
@@ -104,15 +104,18 @@ npx serve .        # 或 python -m http.server 5173
 ### 测试与 CI
 
 ```bash
-npm ci            # 安装测试依赖（vitest / @playwright/test）
+npm ci            # 安装开发依赖（vitest / @playwright/test / esbuild）
 npm run lint:js   # 语法检查（app.js / main.js / audio.js / gesture-learn.js / server.js / sw.js / maker.js）
-npm test          # Vitest：服务端压缩 / ETag / HEAD / 路径安全 / 照片接口 / PWA 资源 + 页面静态契约（34 项）
-npm run test:e2e  # Playwright：首屏请帖、demo 路径零 MediaPipe 请求、按钮交互、移动端视口、SW 离线回退（5 项）
+npm test          # Vitest：服务端 / PWA 资源 / 页面静态契约 / 构建产物（3 个文件 43 项）
+npm run test:e2e  # Playwright：冒烟 + PWA 离线 + 二维码分享 / iOS 引导 / 快捷速查（12 项）
 npm run test:pwa  # 只跑 PWA 离线 / manifest 用例
-npm run test:all  # 两者都跑
+npm run build     # esbuild 生产构建：打包 + 压缩 + 内容哈希输出到 dist/（可选，线上仍零构建托管）
+npm run test:all  # 单元 + 端到端
 ```
 
-服务端支持 `PORT` / `HOST` 环境变量（默认 `127.0.0.1:5173`）：`PORT=5188 node server.js`。GitHub Actions（`.github/workflows/ci.yml`）在每次 push / PR 上跑 `lint:js`、`npm test` 与 Playwright 冒烟，失败时上传报告。
+服务端支持 `PORT` / `HOST` 环境变量（默认 `127.0.0.1:5173`）：`PORT=5188 node server.js`。GitHub Actions（`.github/workflows/ci.yml`）在每次 push / PR 上跑 `lint:js`、`npm test`、`npm run build` 与 Playwright 端到端，失败时上传报告。
+
+**关于 `npm run build`**：GitHub Pages 线上直接托管仓库根目录的零构建源码（改完推送即生效，无需构建）。`dist/` 是给自托管 / CDN 场景准备的生产产物：`app.js`（含 main / store / audio / gesture-learn 与 Three.js）打成单个 `app.<hash>.js`，`styles.css` / `maker.js` / `maker.css` 各自压缩并带 8 位内容哈希，`index.html` / `maker.html` 的引用自动重写，`sw.js` 的 `VERSION` 与 `PRECACHE` 同步映射为哈希文件名（`build-manifest.json` 记录映射且两次构建逐字节一致）；`vendor/mediapipe/**`、`hand_landmarker.task`、字体、照片等静态资源原样复制。`dist/` 已在 `.gitignore` 中，任何静态服务器指向它即可运行。
 
 ---
 
@@ -163,7 +166,9 @@ npm run test:all  # 两者都跑
 
 **入场不卡**：页面加载后约 0.8 秒，场景会在请帖后面后台建好、着色器并行编译完，并离屏渲染一帧预热（几何体 / 纹理上传都在此时完成）；点「签收」时只需启动循环，第一帧即可出画面。开场的「慢慢出来」由合成着色器里的光幕遮罩（`uReveal`）与 3D 光幕弧面完成，场景本体在 0.6 秒内到全亮、藏在遮罩后面，不靠逐物体淡入；照片按「解码并发 2 + 每帧最多落地 1 张」分帧挂上树，并在光幕揭开后才开始错峰入场，不会在某一帧集中重绘上传。
 
-调试参数：`?perf=1` 打开性能打点（`window.__perf` / `window.__frames` / `window.__xmas`）；`?warm=0` 关闭预热、`?nopreboot=1` 关闭后台预构建，用于对比首帧耗时。
+调试参数：`?perf=1` 打开性能打点（`window.__perf` / `window.__frames` / `window.__xmas`）；`?warm=0` 关闭预热、`?nopreboot=1` 关闭后台预构建，用于对比首帧耗时；`?theme=gold|midnight|classic|rose` 指定主题。
+
+**精简模式 `?lite=1`**：给极低端设备 / 省电场景 —— 强制最低画质档并关闭自动降档，渲染比例再收 15%，停掉自动烟花、流星、雪橇、挂饰风摆与待机镜头漂移（手动触发的演出照常播放）；启动日志会标注「精简模式」。
 
 ### 快捷键
 
@@ -251,22 +256,23 @@ npm run test:all  # 两者都跑
 ├── server.js             零依赖静态服务器（gzip/brotli + ETag/304 + 缓存头 + HEAD + /api/photos）
 ├── maker.html / maker.js / maker.css   礼物制作器（生成带主题与寄语的专属请帖链接）
 ├── manifest.webmanifest  PWA 清单（名称 / 图标 / 独立窗口 / 快捷方式）
-├── sw.js                 Service Worker（预缓存应用外壳、导航离线回退、图片缓存优先）
+├── sw.js                 Service Worker（预缓存应用外壳 + 默认相册、导航离线回退、图片缓存优先）
 ├── offline.html          离线回退页
 ├── icons/                PWA 图标（icon-192 / icon-512 / maskable-512，由脚本生成）
 ├── favicon.svg           站点图标
 ├── robots.txt            爬虫说明
 ├── fonts/                自托管拉丁字体（Cormorant Garamond / Outfit，woff2）
-├── tests/                Vitest 集成/静态测试 + Playwright 冒烟与 PWA 离线（e2e/）
-├── scripts/              check-syntax.mjs（npm run lint:js）、gen-icons.mjs（生成 PWA 图标）
-├── .github/workflows/    CI（unit + e2e）
+├── tests/                Vitest 集成/静态/构建测试 + Playwright 冒烟、PWA 离线与新功能（e2e/）
+├── scripts/              check-syntax.mjs（lint:js）、gen-icons.mjs（PWA 图标）、build.mjs（esbuild 生产构建）
+├── .github/workflows/    CI（unit + build + e2e）
 ├── playwright.config.js  Playwright 配置（自动拉起 5188 端口的服务）
 ├── vitest.config.mjs     Vitest 配置
 ├── hand_landmarker.task  MediaPipe 手部关键点模型
 ├── start.bat             Windows 一键启动脚本
-├── vendor/               本地化依赖（Three.js + MediaPipe WASM）
+├── vendor/               本地化依赖（Three.js + MediaPipe WASM + qrcode-generator）
 │   ├── three/
-│   └── mediapipe/
+│   ├── mediapipe/
+│   └── qrcode/
 ├── photos/               线上静态版照片（24 张压缩图 + photos.json 清单，本地服务也会合并读取）
 ├── LICENSE               MIT 许可证
 ├── NOTICE.md             第三方依赖归属声明

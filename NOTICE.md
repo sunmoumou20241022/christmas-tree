@@ -12,6 +12,14 @@
 
 本项目使用了 `three.module.js`、`OrbitControls.js`。
 
+## qrcode-generator
+
+- **版本**：2.0.4（本地文件 `vendor/qrcode/qrcode.js`）
+- **许可**：MIT License
+- **版权**：Copyright © 2009 Kazuhiko Arase
+- **主页**：https://github.com/kazuhikoarase/qrcode-generator
+- **用途**：离线生成分享链接二维码（礼物制作器与分享弹层）
+
 ## MediaPipe Tasks Vision
 
 - **版本**：0.10.21（本地文件 `vendor/mediapipe/` 与生成产物）

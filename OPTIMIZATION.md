@@ -1172,3 +1172,56 @@ A/B 对照：`?nopreboot=1`（点进入才开始建）实测构建 114 ms + 预�
 | 快捷键浮层 | 按 `?` | 浮层居中、三组内容完整、可关闭 |
 | PWA 资源 | `curl -I`（新版 `server.js`） | `sw.js` 200 no-cache；manifest 200 `application/manifest+json`；offline / maker / icons 200 |
 | 线上 | GitHub Pages | 见提交后的部署验证 |
+
+---
+
+## 二十二、第三轮：离线完整化、二维码分享、生产构建与精简模式（2026-12-19）
+
+第二十一节完成了 PWA、礼物制作器、主题转场、照片工作流与测试扩展。这一轮继续补完剩余短板：让离线真正完整（默认相册一起离线）、补上更新提示与 iOS 安装引导、用二维码打通「电脑 → 手机」的分享链路、把构建/内容哈希从零补到一、并给极低端设备加一个精简模式。
+
+### 22.1 PWA v2：离线完整相册 + 更新提示 + iOS 安装引导（`sw.js` / `index.html` / `styles.css`）
+
+1. **离线完整相册**：`VERSION` 递增为 `xmas-v2`（激活时自动清理 v1 缓存）。`PRECACHE` 由 25 项扩到 51 项：新增 `./vendor/qrcode/qrcode.js`、`./photos/photos.json` 与清单中的全部 24 张默认照片（约 2.5 MB）。安装仍用 `Promise.allSettled` 逐个 `cache.add(..., {cache:"reload"})`，单张失败不拖垮整次安装；`.wasm` / `.task` 与 `/api/` 仍放行不拦截，用户上传的照片仍走运行时图片 cache-first。效果：断网刷新后不仅页面外壳能打开，默认相册清单与 24 张照片也全部可用。
+2. **Service Worker 更新提示**：`index.html` 新增 `#sw-update` 胶囊按钮（默认 `hidden`）。仅当页面已有 controller（非首次安装）且 `reg.waiting` 存在，或 `updatefound` 新 worker 进入 `installed` 状态时才显示「✦ 发现新版本 · 点击刷新」；点击后向 waiting worker 发送 `SKIP_WAITING` 并在 `controllerchange` 时一次性 `location.reload()`（附 2.5 秒兜底），期间按钮禁用显示「正在更新…」；页面恢复可见且距上次检查超过 10 分钟时静默 `reg.update()`。
+3. **iOS Safari 安装引导**：iOS 不会触发 `beforeinstallprompt`。内联脚本识别 iOS Safari（含 iPadOS 的 `Macintosh + maxTouchPoints > 1`；排除 CriOS / FxiOS / EdgiOS / OPiOS / 微信 / QQ 内置浏览器）且非独立窗口时，复用 `#btn-install` 显示安装入口；点击弹出 `#ios-install` 弹层（`role="dialog"` + `aria-modal`），三步图文说明「分享 → 添加到主屏幕 → 添加」，支持关闭按钮 / 「知道了」/ 遮罩 / Esc 关闭并归还焦点、锁定背景滚动；桌面 Chromium 原有 `beforeinstallprompt` 流程不变。
+4. **样式**：`styles.css` 末尾追加 `.sw-update`（底部居中胶囊，`z-index 9600`）与 `.ios-install*`（`z-index 9700`，卡片 `max-width 380px`、`max-height 86vh` 可滚动），最小字号 ≥12px、触控高度 ≥40/44px、`prefers-reduced-motion` 关过渡。
+
+### 22.2 二维码分享：制作器二维码 + 主站分享弹层（`vendor/qrcode/` / `maker.*` / `app.js` / `NOTICE.md`）
+
+1. **本地化二维码库**：vendor 引入 `qrcode-generator` 2.0.4（MIT，`vendor/qrcode/qrcode.js`，约 56 KB 经典脚本，全局 `qrcode`），完全离线可用；`NOTICE.md` 补版权与许可声明。
+2. **礼物制作器二维码**（`maker.html` / `maker.js` / `maker.css`）：输出链接下方新增二维码卡片 `#m-qr-card`（`#m-qr` 容器 `role="img"`、提示文案、`#m-qr-download` 下载 PNG 按钮、`#m-qr-status`）。`renderQr(url)` 用 `qrcode(0, "M")` 自动版本 + 纠错 M，自绘 SVG：`viewBox` 含 4 模块静区、单条 `<path>` 按行合并深色模块、浅底 `#fffaf0` + 深码 `#0b1a12` 保证对比度；输入 / 主题 / 重置变化后 110ms 防抖更新；下载用离屏 canvas 输出 ≥512px（实际 533×533）PNG，文件名 `xmas-qr.png`；二维码库缺失或异常时在 `#m-qr` 显示降级文案并禁用下载，不影响复制链接。390px 下卡片纵向居中堆叠，无横向溢出。
+3. **主站分享弹层**（`app.js`，样式注入 `#xmas-dyn-style`）：`#memory-share-btn` 改为打开 `#share-dialog` —— 内含二维码 `#share-qr`（196px 米白圆角底）、只读链接 `#share-url`、`#share-copy` 复制按钮、`#share-native` 系统分享按钮（存在 `navigator.share` 才显示）、`#share-close` 与状态行 `#share-status`。二维码库按需动态加载（`loadQrLib()` 只加载一次，失败可重试）；复制成功按钮变「已复制 ✓」并保持弹层打开，失败提示长按复制并自动选中链接；`#share-native` 对 `AbortError` 静默、其他失败回退复制；Esc（加入现有 Esc 链最前）、点遮罩、关闭按钮均可关闭，经 `pushDialog / popDialog` 接入焦点陷阱与焦点归还。
+4. **独立解码验证**：用第三方 `jsQR` 对页面内渲染的 SVG 栅格化后反解 —— 制作器二维码（`theme=midnight&to=小满&from=圣诞老人&msg=…`，version 11）解码文本与 `#m-url` 完全一致；80 字长寄语（链接 593 字符，自动升到 version 19）解码一致；主站分享弹层二维码（`?theme=gold&to=…&from=…&msg=圣诞快乐`，version 8）解码文本与 `#share-url` 完全一致。
+
+### 22.3 生产构建：esbuild + 内容哈希 + dist（`scripts/build.mjs` / `package.json` / `tests/build.test.js` / CI）
+
+- 不改变现有「零构建 + GitHub Pages 从 main 根目录托管」的部署形态；新增**可选的生产构建** `npm run build`（`scripts/build.mjs`，esbuild 0.28.2 精确锁定，零配置可用，支持 `--out <dir>`、`--no-minify`）：
+  - `app.js`（bundle + minify + es2020 + `legalComments: none`，alias `three` / `three/addons/controls/OrbitControls.js`，`vision_bundle.mjs` 设为 external 保持运行时动态加载）→ `app.<hash8>.js`；`maker.js`（bundle:false 压缩，保留全局 `qrcode` 依赖）→ `maker.<hash8>.js`；`styles.css` / `maker.css` 压缩为 `styles.<hash8>.css` / `maker.<hash8>.css`；哈希取输出内容 sha256 前 8 位。
+  - 动态解析源 `sw.js` 的 `PRECACHE`：逻辑入口映射为哈希名，`main.js / store.js / audio.js / gesture-learn.js` 移除（已打进 bundle），其余（字体、icons、photos、vendor/three、vendor/qrcode、manifest、gift.json、favicon）逐个复制；额外复制 `hand_landmarker.task`、`vendor/mediapipe/**`、`robots.txt`。
+  - 重写 `dist/index.html` / `dist/maker.html` 的资源引用；生成 `dist/sw.js`：`VERSION = "xmas-<buildHash>"`，`PRECACHE` 映射为 47 项；写出无时间戳、逐字节可复现的 `dist/build-manifest.json`。
+  - 输出目录安全校验（必须在仓库内或系统临时目录，拒绝仓库根 / 主目录 / 临时目录本身 / 盘符根，只清理校验通过的输出目录自身）。
+- 实测产物：`app.921bf42c.js` 760.1 KB、`styles.b13d33fb.css` 78.4 KB、`maker.a60ec82d.js` 9.9 KB、`maker.c303de81.css` 21.4 KB，`sw.js` `VERSION = "xmas-0dae0b36"`（PRECACHE 47 项），dist 共 55 个文件 / 31.06 MB（含 mediapipe WASM 约 19 MB 与模型 7.8 MB），构建用时约 0.65 s；`dist/` 已加入 `.gitignore`。哈希只随对应入口内容变化：本轮收尾调整了 `app.js` 内注入样式的触控尺寸，因此 `app` 与构建哈希更新，其余三个入口不变。
+- `tests/build.test.js`（6 项）：退出码与摘要、HTML 哈希引用与关键标记保留、sw.js VERSION 与 PRECACHE 映射及每个条目在 dist 中存在、哈希产物大小与无注释、两次构建 `build-manifest.json` 完全一致（确定性）。
+- CI：`unit` job 在 `lint:js` 与 `npm test` 之间新增 `npm run build` 步骤。
+- 浏览器冒烟：对 `dist/` 起临时静态服务（5196），页面正常进入场景、分享弹层二维码按需加载并渲染、0 控制台错误；全部 63 个 URL（含 47 项 PRECACHE）HTTP 200。
+
+### 22.4 精简模式与帧循环微优化（`main.js`）
+
+1. **`?lite=1` 精简模式**：强制最低画质档（`tier = 2`）并关闭自动降档，`quality.scale = 0.85`（渲染比例再收 15%）；停掉自动烟花、自动流星 / 流星雨排程、自动雪橇、挂饰风摆与待机镜头漂移（入场点灯仪式与用户手动触发的演出照常播放）；启动日志追加「精简模式」，`window.__xmas.lite` 可查询。实测：`tier=2 / particles=6000 / dpr=0.85 / scale=0.85 / auto=false`，场景完整、0 控制台错误。
+2. **帧循环零分配清理**：`updateOrnaments` 与 `paintOrnaments` 复用模块级 `Set`（原来每帧 `new Set()`）；`paintTreeParticles / paintFoliage / paintOrnaments` 复用同一个 `_paintCol`；`updateSanta` 尾迹发射用游标扫描空闲粒子替代每粒 `parts.find(闭包)`，并预分配兜底色。视觉与行为不变（主题转场与点灯演出实测正常）。
+
+### 22.5 测试与验证
+
+| 项目 | 方法 | 结果 |
+| --- | --- | --- |
+| 语法 | `npm run lint:js` | 7 个文件全部通过 |
+| 单元 / 静态 / 构建 | `npm test` | 3 个文件 43 项全部通过（server 11 + static 26 + build 6） |
+| 端到端 | `npm run test:e2e` | 12 项全部通过（smoke 3 + pwa 3 + features 6） |
+| 离线相册 | `tests/e2e/pwa.spec.js` | 断网刷新后 `#start-demo` 可见、`photos/photos.json` 可取且 ≥20 张、照片离线可取且为 image/*、缓存版本非 v1 |
+| 二维码 | jsQR 独立反解 | 制作器（含 593 字符长链接）与分享弹层二维码均与链接逐字一致 |
+| 精简模式 | 本地 5173 `?perf=1&lite=1` | `lite=true / tier=2 / dpr=0.85 / scale=0.85 / auto=false`，场景完整、0 错误 |
+| 普通模式回归 | 本地 5173 `?perf=1&theme=gold` | `tier=0 / scale=1`，主题转场 鎏金 → 星夜，0 错误 |
+| 生产构建 | `npm run build` + dist 浏览器冒烟 | 产物与哈希符合预期，dist 页面可进入场景并打开分享弹层二维码，0 错误 |
+| 线上 | GitHub Pages | 见提交后的部署验证 |
+
+**可访问性 / 适配审计（第三轮收尾）**：新弹层与制作器二维码的对比度最低 6.16:1（`#share-qr-tip`），新增文字最小字号 12px，三处页面 / 弹层在 390×844 与 390×400 / 390×600 矮屏下均无横向溢出且可内部滚动；据审计结果把 `#memory-share-btn` 补到 `min-height: 44px`、`.shortcut-sheet__close` 从 32px 放大到 40px。已知取舍：iOS 首屏的 `#btn-install` 位于顶栏，签收请帖（`.intro`，z-index 100）期间被覆盖，需先点「直接拆开」进入主场景后再安装（E2E 用例 4 按此真实路径验证）；制作器二维码卡片位于输出链接下方，桌面 1440×900 与手机 390×844 首屏需下滚约 150–200px，属布局取舍。

@@ -427,7 +427,7 @@ function ensureDynStyle() {
 .photo-viewer__slide[aria-pressed="true"]{color:#1a1206;border-color:rgba(240,214,160,.9);background:linear-gradient(135deg,#f6dca4,#e4b96e)}
 .photo-viewer__slide:focus-visible{outline:2px solid rgba(240,214,160,.8);outline-offset:3px}
 /* 回忆面板：分享按钮 */
-.memory-share{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:18px 0 0;padding:11px 16px;border:1px solid rgba(240,214,160,.32);border-radius:999px;background:linear-gradient(135deg,rgba(240,214,160,.1),rgba(240,214,160,.03));color:var(--gold,#ecd29a);font-family:var(--serif-zh,Georgia,serif);font-size:12.5px;letter-spacing:.14em;line-height:1.2;cursor:pointer;transition:border-color .2s,background .2s,color .2s,transform .2s}
+.memory-share{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;margin:18px 0 0;padding:11px 16px;border:1px solid rgba(240,214,160,.32);border-radius:999px;background:linear-gradient(135deg,rgba(240,214,160,.1),rgba(240,214,160,.03));color:var(--gold,#ecd29a);font-family:var(--serif-zh,Georgia,serif);font-size:12.5px;letter-spacing:.14em;line-height:1.2;cursor:pointer;transition:border-color .2s,background .2s,color .2s,transform .2s}
 .memory-share:hover{border-color:rgba(240,214,160,.65);background:rgba(240,214,160,.14);color:#ffe9bd}
 .memory-share:active{transform:scale(.985)}
 .memory-share:focus-visible{outline:2px solid rgba(240,214,160,.8);outline-offset:2px}
@@ -439,7 +439,7 @@ function ensureDynStyle() {
 .shortcut-sheet__head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:14px}
 .shortcut-sheet__eyebrow{color:#e8c88a;font-size:12px;letter-spacing:.26em;text-transform:uppercase}
 .shortcut-sheet__title{margin:6px 0 0;font-family:var(--serif-zh,Georgia,serif);font-size:19px;font-weight:500;letter-spacing:.08em;color:#fff6e2}
-.shortcut-sheet__close{flex:0 0 auto;display:grid;place-items:center;width:32px;height:32px;border:1px solid rgba(240,214,160,.28);border-radius:50%;background:rgba(240,214,160,.06);color:#f2ead8;font-size:16px;line-height:1;cursor:pointer;transition:border-color .2s,color .2s,transform .2s}
+.shortcut-sheet__close{flex:0 0 auto;display:grid;place-items:center;width:40px;height:40px;border:1px solid rgba(240,214,160,.28);border-radius:50%;background:rgba(240,214,160,.06);color:#f2ead8;font-size:16px;line-height:1;cursor:pointer;transition:border-color .2s,color .2s,transform .2s}
 .shortcut-sheet__close:hover{color:#ffe9bd;border-color:rgba(240,214,160,.65);transform:rotate(90deg)}
 .shortcut-sheet__close:focus-visible{outline:2px solid rgba(240,214,160,.8);outline-offset:2px}
 .shortcut-sheet__group{margin-top:16px;padding-top:14px;border-top:1px solid rgba(240,214,160,.14)}
@@ -457,6 +457,52 @@ function ensureDynStyle() {
   .shortcut-sheet__card{padding:20px 16px 18px;max-height:80vh}
   .shortcut-sheet__list{grid-template-columns:1fr;gap:6px}
   .shortcut-sheet__title{font-size:17px}
+}
+/* 分享弹层（二维码 + 链接 + 复制 + 系统分享） */
+.share-dialog{position:fixed;inset:0;z-index:9600;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(3,8,14,.78);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-family:var(--sans,"PingFang SC","Microsoft YaHei",sans-serif);color:#f2ead8;box-sizing:border-box}
+.share-dialog[hidden]{display:none!important}
+.share-dialog *{box-sizing:border-box}
+.share-dialog [hidden]{display:none!important}
+.share-dialog__card{position:relative;width:min(420px,100%);max-height:88vh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:26px 24px 22px;border:1px solid rgba(240,214,160,.3);border-radius:20px;background:radial-gradient(ellipse 90% 46% at 50% 0%,rgba(240,214,160,.09),transparent 70%),linear-gradient(160deg,rgba(16,24,34,.98),rgba(8,12,20,.98));box-shadow:0 28px 90px rgba(0,0,0,.62),0 1px 0 rgba(255,236,200,.08) inset;text-align:center;animation:share-dialog-in .24s ease-out}
+@keyframes share-dialog-in{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
+.share-dialog__close{position:absolute;top:12px;right:12px;display:grid;place-items:center;width:44px;height:44px;border:1px solid rgba(240,214,160,.24);border-radius:50%;background:rgba(240,214,160,.05);color:#f2ead8;font-size:20px;line-height:1;cursor:pointer;transition:border-color .2s,color .2s,transform .2s}
+.share-dialog__close:hover{color:#ffe9bd;border-color:rgba(240,214,160,.65);transform:rotate(90deg)}
+.share-dialog__close:focus-visible{outline:2px solid rgba(240,214,160,.85);outline-offset:2px}
+.share-dialog__eyebrow{font-family:Georgia,"Times New Roman",serif;font-size:12px;letter-spacing:.26em;text-transform:uppercase;color:#e8c88a}
+.share-dialog__title{margin:6px 0 0;font-family:var(--serif-zh,Georgia,serif);font-size:20px;font-weight:500;letter-spacing:.1em;color:#fff6e2}
+.share-dialog__lead{margin:8px auto 0;max-width:32em;font-size:12.5px;line-height:1.75;letter-spacing:.04em;color:rgba(242,234,216,.68)}
+.share-dialog__qr{display:flex;align-items:center;justify-content:center;width:196px;max-width:100%;aspect-ratio:1/1;margin:16px auto 0;padding:10px;border-radius:14px;background:#fffaf0;border:1px solid rgba(240,214,160,.6);box-shadow:0 0 0 4px rgba(240,214,160,.08),0 12px 30px rgba(0,0,0,.42)}
+.share-dialog__qr.is-loading::before{content:"";width:22px;height:22px;border:2px solid rgba(11,26,18,.18);border-top-color:#0b1a12;border-radius:50%;animation:share-qr-spin .8s linear infinite}
+@keyframes share-qr-spin{to{transform:rotate(360deg)}}
+.share-dialog__qr-svg{display:block;width:100%;height:auto;shape-rendering:crispEdges}
+.share-dialog__qr-tip{margin:8px 0 0;font-size:12px;letter-spacing:.08em;color:rgba(242,234,216,.6)}
+.share-dialog__row{display:flex;align-items:stretch;gap:8px;margin-top:16px}
+.share-dialog__url{flex:1 1 auto;min-width:0;min-height:46px;padding:10px 12px;border:1px solid rgba(240,214,160,.22);border-radius:12px;background:rgba(3,8,12,.72);color:rgba(246,236,216,.88);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.5;text-overflow:ellipsis}
+.share-dialog__url:focus-visible{outline:2px solid rgba(240,214,160,.85);outline-offset:2px;border-color:rgba(240,214,160,.7)}
+.share-dialog__copy{flex:0 0 auto;min-height:46px;min-width:96px;padding:0 16px;border:1px solid rgba(240,214,160,.7);border-radius:12px;background:linear-gradient(180deg,#ffe7b4 0%,#e9c27c 52%,#cfa159 100%);color:#1a1206;font-family:var(--serif-zh,Georgia,serif);font-size:13px;font-weight:600;letter-spacing:.08em;line-height:1.2;white-space:nowrap;cursor:pointer;transition:filter .2s,transform .2s,background .2s,color .2s}
+.share-dialog__copy:hover{filter:brightness(1.06)}
+.share-dialog__copy:active{transform:scale(.98)}
+.share-dialog__copy:focus-visible{outline:2px solid rgba(255,236,200,.95);outline-offset:3px}
+.share-dialog__copy.is-ok{background:linear-gradient(180deg,#e6f5d8 0%,#b9dca0 52%,#93bf78 100%);border-color:rgba(230,250,215,.8);color:#12240f}
+.share-dialog__copy.is-err{background:linear-gradient(180deg,#ffd9d2 0%,#f0a79c 52%,#d98276 100%);border-color:rgba(255,220,214,.8);color:#2a0d0d}
+.share-dialog__native{display:flex;align-items:center;justify-content:center;width:100%;min-height:44px;margin-top:10px;padding:0 16px;border:1px solid rgba(240,214,160,.32);border-radius:12px;background:rgba(240,214,160,.06);color:#f0d6a0;font-family:var(--serif-zh,Georgia,serif);font-size:13px;letter-spacing:.12em;cursor:pointer;transition:border-color .2s,background .2s,color .2s}
+.share-dialog__native:hover{border-color:rgba(240,214,160,.65);background:rgba(240,214,160,.12);color:#ffe9bd}
+.share-dialog__native:focus-visible{outline:2px solid rgba(240,214,160,.85);outline-offset:2px}
+.share-dialog__status{min-height:1.5em;margin:10px 0 0;font-size:12px;line-height:1.6;letter-spacing:.04em;color:rgba(242,234,216,.72)}
+.share-dialog__status.is-ok{color:#cfe8b8}
+.share-dialog__status.is-err{color:#ffb4a8}
+@media (max-width:420px){
+  .share-dialog{padding:12px}
+  .share-dialog__card{padding:22px 16px 18px;border-radius:16px}
+  .share-dialog__qr{width:180px;margin-top:14px}
+  .share-dialog__row{flex-direction:column}
+  .share-dialog__copy{width:100%}
+  .share-dialog__close{top:8px;right:8px}
+}
+@media (prefers-reduced-motion:reduce){
+  .share-dialog__card{animation:none}
+  .share-dialog__qr.is-loading::before{animation:none}
+  .share-dialog__close,.share-dialog__copy,.share-dialog__native{transition:none}
 }
 `;
   document.head.appendChild(style);
@@ -2201,33 +2247,299 @@ async function copyTextToClipboard(text) {
   }
 }
 
-function isDesktopPointer() {
-  try {
-    if (typeof window.matchMedia === "function" && window.matchMedia("(pointer: fine)").matches) {
-      if (!/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "")) return true;
-    }
-  } catch (e) { /* 忽略 */ }
-  return false;
+/* ---- 分享弹层：二维码 + 链接 + 复制 + 系统分享（qrcode-generator 按需加载） ---- */
+const SHARE_QR_LIB_SRC = "./vendor/qrcode/qrcode.js";
+const SHARE_QR_QUIET = 4;
+const SHARE_QR_DARK = "#0b1a12";
+const SHARE_QR_LIGHT = "#fffaf0";
+let shareQrLibPromise = null;
+let shareDialog = null;
+let shareUrl = "";
+let shareCopyTimer = 0;
+const shareQrState = { seq: 0, text: "", ok: false };
+
+/** 按需加载本地 qrcode-generator（经典脚本，加载后挂到 window.qrcode），只加载一次 */
+function loadQrLib() {
+  if (typeof window.qrcode === "function") return Promise.resolve(window.qrcode);
+  if (shareQrLibPromise) return shareQrLibPromise;
+  shareQrLibPromise = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = SHARE_QR_LIB_SRC;
+    script.async = true;
+    script.dataset.qrLib = "1";
+    script.onload = () => {
+      if (typeof window.qrcode === "function") resolve(window.qrcode);
+      else { shareQrLibPromise = null; reject(new Error("qrcode lib unavailable")); }
+    };
+    script.onerror = () => { shareQrLibPromise = null; reject(new Error("qrcode lib load failed")); };
+    document.head.appendChild(script);
+  });
+  return shareQrLibPromise;
 }
 
-async function shareGift() {
-  const url = buildShareUrl();
-  const payload = { title: "一份给你的圣诞礼物", text: "点开，签收你的圣诞树", url };
-  const canNativeShare = typeof navigator.share === "function" &&
-    typeof navigator.canShare === "function" &&
-    navigator.canShare(payload) &&
-    !isDesktopPointer();
-  if (canNativeShare) {
-    try {
-      await navigator.share(payload);
-      return;
-    } catch (err) {
-      if (err && err.name === "AbortError") return;   // 用户主动取消：静默
-      // 其他失败（未授权等）继续走复制兜底
+/** 二维码矩阵 → 单条路径（同行连续深色模块合并，节点少、路径短） */
+function shareQrPathData(qr, quiet) {
+  const n = qr.getModuleCount();
+  let d = "";
+  for (let r = 0; r < n; r++) {
+    let c = 0;
+    while (c < n) {
+      if (!qr.isDark(r, c)) { c += 1; continue; }
+      const start = c;
+      while (c < n && qr.isDark(r, c)) c += 1;
+      d += `M${start + quiet},${r + quiet}h${c - start}v1h-${c - start}z`;
     }
   }
+  return d;
+}
+
+function createShareQrSvg(qr) {
+  const NS = "http://www.w3.org/2000/svg";
+  const total = qr.getModuleCount() + SHARE_QR_QUIET * 2;
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${total} ${total}`);
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  svg.setAttribute("shape-rendering", "crispEdges");
+  svg.setAttribute("class", "share-dialog__qr-svg");
+  const bg = document.createElementNS(NS, "rect");
+  bg.setAttribute("width", String(total));
+  bg.setAttribute("height", String(total));
+  bg.setAttribute("fill", SHARE_QR_LIGHT);
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("fill", SHARE_QR_DARK);
+  path.setAttribute("d", shareQrPathData(qr, SHARE_QR_QUIET));
+  svg.append(bg, path);
+  return svg;
+}
+
+function ensureShareDialog() {
+  if (shareDialog) return shareDialog;
+  const dialog = document.createElement("div");
+  dialog.className = "share-dialog";
+  dialog.id = "share-dialog";
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-modal", "true");
+  dialog.setAttribute("aria-labelledby", "share-dialog-title");
+  dialog.hidden = true;
+
+  const card = document.createElement("div");
+  card.className = "share-dialog__card";
+
+  const closeBtn = document.createElement("button");
+  closeBtn.className = "share-dialog__close";
+  closeBtn.id = "share-close";
+  closeBtn.type = "button";
+  closeBtn.setAttribute("aria-label", "关闭分享");
+  closeBtn.textContent = "×";
+  closeBtn.addEventListener("click", closeShareDialog);
+
+  const eyebrow = document.createElement("div");
+  eyebrow.className = "share-dialog__eyebrow";
+  eyebrow.textContent = "Share the gift";
+
+  const title = document.createElement("h2");
+  title.className = "share-dialog__title";
+  title.id = "share-dialog-title";
+  title.textContent = "分享这份礼物";
+
+  const lead = document.createElement("p");
+  lead.className = "share-dialog__lead";
+  lead.textContent = "把这条链接发给 TA，打开就是写着 TA 名字的圣诞树。";
+
+  const qr = document.createElement("div");
+  qr.className = "share-dialog__qr";
+  qr.id = "share-qr";
+  qr.setAttribute("role", "img");
+  qr.setAttribute("aria-label", "分享链接二维码");
+
+  const qrTip = document.createElement("p");
+  qrTip.className = "share-dialog__qr-tip";
+  qrTip.id = "share-qr-tip";
+  qrTip.textContent = "手机扫一扫，直接打开";
+
+  const row = document.createElement("div");
+  row.className = "share-dialog__row";
+
+  const urlInput = document.createElement("input");
+  urlInput.className = "share-dialog__url";
+  urlInput.id = "share-url";
+  urlInput.type = "text";
+  urlInput.readOnly = true;
+  urlInput.spellcheck = false;
+  urlInput.setAttribute("aria-label", "分享链接");
+  urlInput.addEventListener("focus", () => {
+    try { urlInput.select(); } catch (e) { /* 忽略 */ }
+  });
+
+  const copyBtn = document.createElement("button");
+  copyBtn.className = "share-dialog__copy";
+  copyBtn.id = "share-copy";
+  copyBtn.type = "button";
+  copyBtn.textContent = "复制链接";
+  copyBtn.addEventListener("click", handleShareCopy);
+
+  row.append(urlInput, copyBtn);
+
+  const nativeBtn = document.createElement("button");
+  nativeBtn.className = "share-dialog__native";
+  nativeBtn.id = "share-native";
+  nativeBtn.type = "button";
+  nativeBtn.hidden = true;
+  nativeBtn.textContent = "用系统分享";
+  nativeBtn.addEventListener("click", handleShareNative);
+
+  const status = document.createElement("p");
+  status.className = "share-dialog__status";
+  status.id = "share-status";
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+
+  card.append(closeBtn, eyebrow, title, lead, qr, qrTip, row, nativeBtn, status);
+  dialog.appendChild(card);
+  dialog.addEventListener("click", (e) => { if (e.target === dialog) closeShareDialog(); });
+  document.body.appendChild(dialog);
+  shareDialog = dialog;
+  return dialog;
+}
+
+function setShareQrVisible(visible) {
+  if (!shareDialog) return;
+  const qr = shareDialog.querySelector("#share-qr");
+  const tip = shareDialog.querySelector("#share-qr-tip");
+  if (qr) qr.hidden = !visible;
+  if (tip) tip.hidden = !visible;
+}
+
+async function renderShareQr(url, seq) {
+  const dialog = shareDialog;
+  if (!dialog) return;
+  const qrEl = dialog.querySelector("#share-qr");
+  try {
+    const lib = await loadQrLib();
+    if (seq !== shareQrState.seq || !shareDialog) return;
+    const qr = lib(0, "M");
+    qr.addData(url);
+    qr.make();
+    qrEl.replaceChildren(createShareQrSvg(qr));
+    qrEl.classList.remove("is-loading");
+    setShareQrVisible(true);
+    shareQrState.ok = true;
+    shareQrState.text = url;
+  } catch (e) {
+    // 二维码库加载失败 / 生成异常：隐藏二维码区块，不打断复制链接
+    if (seq !== shareQrState.seq) return;
+    shareQrState.ok = false;
+    shareQrState.text = "";
+    qrEl.classList.remove("is-loading");
+    qrEl.replaceChildren();
+    setShareQrVisible(false);
+  }
+}
+
+function openShareDialog() {
+  const dialog = ensureShareDialog();
+  if (!dialog.hidden) return;
+  const url = buildShareUrl();
+  shareUrl = url;
+  const urlInput = dialog.querySelector("#share-url");
+  const copyBtn = dialog.querySelector("#share-copy");
+  const nativeBtn = dialog.querySelector("#share-native");
+  const status = dialog.querySelector("#share-status");
+  const qrEl = dialog.querySelector("#share-qr");
+  const qrTip = dialog.querySelector("#share-qr-tip");
+
+  clearTimeout(shareCopyTimer);
+  urlInput.value = url;
+  copyBtn.textContent = "复制链接";
+  copyBtn.classList.remove("is-ok", "is-err");
+  status.textContent = "";
+  status.classList.remove("is-ok", "is-err");
+  nativeBtn.hidden = typeof navigator.share !== "function";
+
+  const seq = ++shareQrState.seq;
+  shareQrState.ok = false;
+  shareQrState.text = "";
+  qrEl.replaceChildren();
+  qrEl.classList.add("is-loading");
+  qrEl.hidden = false;
+  if (qrTip) qrTip.hidden = false;
+  renderShareQr(url, seq);
+
+  dialog.hidden = false;
+  pushDialog(dialog, { initialFocus: copyBtn });
+}
+
+function closeShareDialog() {
+  const dialog = shareDialog;
+  if (!dialog || dialog.hidden) return;
+  clearTimeout(shareCopyTimer);
+  shareQrState.seq += 1;
+  dialog.hidden = true;
+  popDialog(dialog);
+}
+
+function setShareStatus(text, kind) {
+  if (!shareDialog) return;
+  const status = shareDialog.querySelector("#share-status");
+  if (!status) return;
+  status.textContent = text;
+  status.classList.toggle("is-ok", kind === "ok");
+  status.classList.toggle("is-err", kind === "err");
+}
+
+async function handleShareCopy() {
+  const dialog = shareDialog;
+  if (!dialog) return;
+  const url = shareUrl || buildShareUrl();
+  const copyBtn = dialog.querySelector("#share-copy");
+  const urlInput = dialog.querySelector("#share-url");
   const ok = await copyTextToClipboard(url);
-  showToast(ok ? "链接已复制，发给 TA 吧" : "复制失败，请手动复制地址栏链接", 2600);
+  clearTimeout(shareCopyTimer);
+  if (ok) {
+    copyBtn.textContent = "已复制 ✓";
+    copyBtn.classList.add("is-ok");
+    copyBtn.classList.remove("is-err");
+    setShareStatus("链接已复制，发给 TA 吧", "ok");
+  } else {
+    copyBtn.textContent = "复制链接";
+    copyBtn.classList.add("is-err");
+    copyBtn.classList.remove("is-ok");
+    setShareStatus("复制失败，请长按上方链接手动复制", "err");
+    try {
+      urlInput.focus();
+      urlInput.select();
+      try { urlInput.setSelectionRange(0, urlInput.value.length); } catch (e) { /* 忽略 */ }
+    } catch (e) { /* 忽略 */ }
+  }
+  // 复制兜底会临时移走焦点，确保焦点仍留在弹层内
+  if (ok && !dialog.contains(document.activeElement)) {
+    try { copyBtn.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+  }
+  shareCopyTimer = setTimeout(() => {
+    if (!shareDialog) return;
+    const btn = shareDialog.querySelector("#share-copy");
+    if (!btn) return;
+    btn.textContent = "复制链接";
+    btn.classList.remove("is-ok", "is-err");
+  }, 3000);
+}
+
+async function handleShareNative() {
+  const dialog = shareDialog;
+  if (!dialog) return;
+  if (typeof navigator.share !== "function") return;
+  const url = shareUrl || buildShareUrl();
+  const payload = { title: "一份给你的圣诞礼物", text: "点开，签收你的圣诞树", url };
+  try {
+    await navigator.share(payload);
+    setShareStatus("已唤起系统分享", "ok");
+  } catch (err) {
+    if (err && err.name === "AbortError") return;   // 用户主动取消：静默
+    const ok = await copyTextToClipboard(url);
+    if (ok) setShareStatus("系统分享不可用，已为你复制链接", "ok");
+    else setShareStatus("系统分享不可用，请长按上方链接手动复制", "err");
+  }
 }
 
 (function injectShareButton() {
@@ -2241,7 +2553,7 @@ async function shareGift() {
   star.setAttribute("aria-hidden", "true");
   star.textContent = "✦";
   btn.append(star, document.createTextNode("分享这份礼物"));
-  btn.addEventListener("click", shareGift);
+  btn.addEventListener("click", openShareDialog);
   const body = panel.querySelector(".memory-panel__body") || panel;
   const listHead = body.querySelector(".memory-list-head");
   if (listHead && listHead.parentNode) listHead.parentNode.insertBefore(btn, listHead);
@@ -3248,7 +3560,8 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key !== "Escape") return;
   pruneDialogs();
-  if (shortcutOpen) closeShortcutSheet();
+  if (shareDialog && !shareDialog.hidden) { e.preventDefault(); closeShareDialog(); }
+  else if (shortcutOpen) closeShortcutSheet();
   else if (els.dedicationEditor.classList.contains("is-open")) closeDedicationEditor();
   else if (viewerState.open) closeViewer();
   else if (els.memoryPanel.classList.contains("is-open")) closeMemory();

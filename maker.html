@@ -118,6 +118,21 @@
             <input class="output__url" id="m-url" type="text" readonly spellcheck="false" autocomplete="off" aria-describedby="m-url-hint">
             <p class="output__hint" id="m-url-hint">把这条链接发给 TA，打开就是写着 TA 名字的圣诞树</p>
           </div>
+
+          <div class="qr-card" id="m-qr-card">
+            <div class="qr-card__frame">
+              <div class="qr-card__code" id="m-qr" role="img" aria-label="分享链接二维码"></div>
+            </div>
+            <div class="qr-card__meta">
+              <p class="qr-card__eyebrow"><span aria-hidden="true">✦</span> 手机扫码</p>
+              <p class="qr-card__hint" id="m-qr-hint">扫一扫，在手机上打开这份礼物</p>
+              <button class="qr-download" id="m-qr-download" type="button" aria-describedby="m-qr-hint">
+                <span aria-hidden="true">↓</span>
+                <span>下载二维码 PNG</span>
+              </button>
+              <p class="qr-card__status" id="m-qr-status" role="status" aria-live="polite"></p>
+            </div>
+          </div>
         </form>
       </section>
 
@@ -151,6 +166,7 @@
     <footer class="foot"><span aria-hidden="true">✦</span>照片与祝福只存在链接里，不会上传到任何服务器</footer>
   </div>
 
+  <script src="./vendor/qrcode/qrcode.js"></script>
   <script type="module" src="./maker.js"></script>
 </body>
 </html>

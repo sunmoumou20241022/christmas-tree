@@ -1053,7 +1053,176 @@ a {
   color: var(--gold-dim);
 }
 
+/* ---------- 二维码分享 ---------- */
+
+.qr-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin-top: 18px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(ellipse 70% 90% at 0% 50%, rgba(255, 224, 160, 0.07), transparent 70%),
+    linear-gradient(160deg, rgba(10, 24, 19, 0.72) 0%, rgba(4, 11, 8, 0.82) 100%);
+  box-shadow: 0 1px 0 rgba(255, 236, 200, 0.05) inset;
+}
+
+.qr-card__frame {
+  flex: 0 0 auto;
+  width: 152px;
+  max-width: 100%;
+  padding: 10px;
+  border-radius: 12px;
+  background: #fffaf0;
+  border: 1px solid rgba(255, 224, 160, 0.55);
+  box-shadow:
+    0 0 0 3px rgba(255, 224, 160, 0.08),
+    0 12px 28px rgba(0, 0, 0, 0.42);
+}
+
+.qr-card__code {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+}
+
+.qr-card__code.is-error {
+  aspect-ratio: auto;
+  display: grid;
+  place-items: center;
+  min-height: 120px;
+}
+
+.qr-card__code svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  shape-rendering: crispEdges;
+}
+
+.qr-card__fallback {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  letter-spacing: 0.03em;
+  color: #3a2a18;
+  text-align: center;
+}
+
+.qr-card__meta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.qr-card__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--serif-zh);
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  color: var(--gold-bright);
+}
+
+.qr-card__eyebrow span {
+  color: var(--gold);
+}
+
+.qr-card__hint {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  letter-spacing: 0.04em;
+  color: var(--ivory-soft);
+}
+
+.qr-download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: rgba(8, 20, 15, 0.6);
+  color: var(--gold-bright);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 180ms, background 180ms, color 180ms, transform 160ms var(--ease-out), opacity 180ms;
+}
+
+.qr-download:hover {
+  border-color: rgba(255, 224, 160, 0.6);
+  background: rgba(14, 30, 22, 0.82);
+  color: #ffe9bd;
+}
+
+.qr-download:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+.qr-download:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 2px;
+}
+
+.qr-download:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.qr-card__status {
+  min-height: 1.5em;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  color: var(--ivory-soft);
+}
+
+.qr-card__status.is-err {
+  color: #ffb4a8;
+}
+
 /* ---------- 窄屏微调 ---------- */
+
+@media (max-width: 520px) {
+  .qr-card {
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 14px;
+    text-align: center;
+  }
+
+  .qr-card__frame {
+    width: 172px;
+  }
+
+  .qr-card__meta {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .qr-card__eyebrow {
+    justify-content: center;
+  }
+
+  .qr-download {
+    width: 100%;
+    max-width: 240px;
+  }
+}
 
 @media (max-width: 420px) {
   .topbar {

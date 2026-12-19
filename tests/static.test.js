@@ -221,7 +221,16 @@ describe("Service Worker sw.js 契约", () => {
     }
   });
 
-  it("PRECACHE 中的 ./ 资源均在磁盘存在，且不含 wasm / task / photos 图片", () => {
+  it("VERSION 已递增（xmas-v2 及以上，不等于上一轮的 xmas-v1）", () => {
+    const sw = swText();
+    const m = /const\s+VERSION\s*=\s*["'`]([^"'`]+)["'`]/.exec(sw);
+    expect(m, "sw.js 中应存在 const VERSION = \"xmas-vN\"").toBeTruthy();
+    const vm = /^xmas-v(\d+)$/.exec(m[1]);
+    expect(vm, `VERSION 应形如 xmas-vN，实际 ${m[1]}`).toBeTruthy();
+    expect(Number(vm[1]), `VERSION 应 >= 2（不能停留在 xmas-v1），实际 ${m[1]}`).toBeGreaterThanOrEqual(2);
+  });
+
+  it("PRECACHE 中的 ./ 资源均在磁盘存在；允许默认相册（photos.json + 清单内照片）与 vendor/qrcode，禁止 wasm / task 与清单外 photos", () => {
     const sw = swText();
     const m = /PRECACHE\s*=\s*\[([\s\S]*?)\]/.exec(sw);
     expect(m, "sw.js 中应存在 PRECACHE 数组").toBeTruthy();
@@ -236,22 +245,42 @@ describe("Service Worker sw.js 契约", () => {
       `PRECACHE 不应预缓存 wasm / task 资源: ${forbiddenBinary.join(", ")}`
     ).toEqual([]);
 
-    // photos/ 下不得预缓存任何图片文件
-    const photoImages = items.filter((p) => /(?:^|\/)photos\/[^?#]*\.(?:png|jpe?g|webp|gif|avif|bmp)(?:\?|#|$)/i.test(p));
-    expect(
-      photoImages,
-      `PRECACHE 不应预缓存 photos/ 下的图片: ${photoImages.join(", ")}`
-    ).toEqual([]);
+    // 默认相册清单：photos/photos.json 中 photos[].url 声明的全部照片
+    const manifest = JSON.parse(read("photos/photos.json"));
+    const manifestUrls = (manifest.photos || []).map((p) => String(p.url || "").replace(/^\.\//, ""));
+    expect(manifestUrls.length, "photos/photos.json 应包含若干照片").toBeGreaterThan(0);
+    const allowedPhotos = new Set(manifestUrls);
 
-    // photos/ 下若保留条目，只允许指向小体积清单 photos/photos.json（体积小，利于离线展示相册列表）
-    const otherPhotos = items.filter((p) => {
+    // photos/ 下的条目只允许 photos/photos.json 与清单声明的照片；其余一律失败
+    const photosEntries = items.filter((p) => {
       const clean = p.split(/[?#]/)[0].replace(/^\.\//, "").replace(/^\//, "");
-      return /(?:^|\/)photos\//i.test(clean) && clean !== "photos/photos.json";
+      return /(?:^|\/)photos\//i.test(clean);
+    });
+    const illegalPhotos = photosEntries.filter((p) => {
+      const clean = p.split(/[?#]/)[0].replace(/^\.\//, "").replace(/^\//, "");
+      return clean !== "photos/photos.json" && !allowedPhotos.has(clean);
     });
     expect(
-      otherPhotos,
-      `PRECACHE 中 photos/ 只允许 ./photos/photos.json，其它 photos/ 资源不得预缓存: ${otherPhotos.join(", ")}`
+      illegalPhotos,
+      `PRECACHE 中 photos/ 只允许 ./photos/photos.json 与 photos.json 声明的照片，以下条目非法: ${illegalPhotos.join(", ")}`
     ).toEqual([]);
+
+    // 清单与默认相册必须完整预缓存
+    expect(local, "PRECACHE 应包含 ./photos/photos.json").toContain("./photos/photos.json");
+    expect(local, "PRECACHE 应包含 ./vendor/qrcode/qrcode.js").toContain("./vendor/qrcode/qrcode.js");
+    const missingManifestPhotos = manifestUrls.filter((u) => !local.includes(`./${u}`));
+    expect(
+      missingManifestPhotos,
+      `PRECACHE 缺少 photos.json 声明的照片: ${missingManifestPhotos.join(", ")}`
+    ).toEqual([]);
+    const precachedPhotos = local.filter((p) => {
+      const clean = p.replace(/^\.\//, "");
+      return allowedPhotos.has(clean);
+    });
+    expect(
+      precachedPhotos.length,
+      `PRECACHE 中默认照片数量应与 photos.json 一致（${manifestUrls.length} 张），实际 ${precachedPhotos.length}`
+    ).toBe(manifestUrls.length);
 
     const missing = local.filter((p) => {
       const clean = p.split(/[?#]/)[0];
@@ -312,6 +341,21 @@ describe("PWA 接入契约（index.html）", () => {
     expect(html, "缺少 navigator.serviceWorker.register").toMatch(/navigator\.serviceWorker\.register/);
     expect(html, "缺少 id=\"btn-install\"").toMatch(/\bid\s*=\s*["']btn-install["']/);
     expect(html, "缺少指向 ./maker.html 的链接").toMatch(/href\s*=\s*["']\.\/maker\.html["']/);
+  });
+
+  it("包含 SW 更新提示 #sw-update 与 iOS 安装引导 #ios-install 及其脚本标记", () => {
+    expect(html, "缺少 id=\"sw-update\"").toMatch(/\bid\s*=\s*["']sw-update["']/);
+    expect(html, "缺少 id=\"ios-install\"").toMatch(/\bid\s*=\s*["']ios-install["']/);
+    expect(html, "内联脚本应包含 SKIP_WAITING 消息").toMatch(/SKIP_WAITING/);
+    expect(html, "内联脚本应监听 controllerchange").toMatch(/controllerchange/);
+  });
+});
+
+describe("PWA v2 样式契约（styles.css）", () => {
+  const css = read("styles.css");
+  it("包含 .sw-update 与 .ios-install 样式", () => {
+    expect(css, "styles.css 缺少 .sw-update").toMatch(/\.sw-update\b/);
+    expect(css, "styles.css 缺少 .ios-install").toMatch(/\.ios-install\b/);
   });
 });
 

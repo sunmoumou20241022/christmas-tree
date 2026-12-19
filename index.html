@@ -525,6 +525,24 @@
 
 </main>
 
+<!-- ============ PWA：新版本就绪提示（仅非首次安装、新 SW 安装完成时显示） ============ -->
+<button class="sw-update" id="sw-update" type="button" aria-label="发现新版本，点击刷新页面" hidden>✦ 发现新版本 · 点击刷新</button>
+
+<!-- ============ PWA：iOS Safari 安装引导弹层（iOS 不触发 beforeinstallprompt） ============ -->
+<div class="ios-install" id="ios-install" role="dialog" aria-modal="true" aria-labelledby="ios-install-title" hidden>
+  <div class="ios-install__card">
+    <button class="ios-install__close" id="ios-install-close" type="button" aria-label="关闭安装引导">×</button>
+    <div class="ios-install__eyebrow">Add to Home Screen</div>
+    <h2 class="ios-install__title" id="ios-install-title">把圣诞树装到主屏幕</h2>
+    <ol class="ios-install__steps">
+      <li>点 Safari 底部工具栏的「分享」按钮 <span aria-hidden="true">（方框 ↑）</span></li>
+      <li>在菜单里向下滑，找到并点「添加到主屏幕」</li>
+      <li>点右上角「添加」，桌面就会出现一棵圣诞树</li>
+    </ol>
+    <button class="ios-install__ok" id="ios-install-ok" type="button">知道了</button>
+  </div>
+</div>
+
 <script>
   /* 立即填上当前年份，避免首屏出现空白或闪烁；app.js 也会兜底填充 [data-year] */
   (function () {
@@ -535,22 +553,19 @@
 </script>
 <script type="module" src="./app.js"></script>
 <script>
-  /* PWA：注册 Service Worker（静默失败，不产生任何控制台错误）+ 「安装到桌面」提示 */
+  /* PWA：注册 Service Worker + 更新提示 + 「安装到桌面」/ iOS 安装引导（全部静默失败，不产生控制台错误） */
   (function () {
-    if (
-      "serviceWorker" in navigator &&
-      (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")
-    ) {
-      window.addEventListener("load", function () {
-        navigator.serviceWorker.register("./sw.js").catch(function () {});
-      });
-    }
-
     var installBtn = document.getElementById("btn-install");
     var deferredPrompt = null;
     var standalone =
       (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
       window.navigator.standalone === true;
+
+    var ua = navigator.userAgent || "";
+    var isIOS =
+      /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    var isSafari =
+      isIOS && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|MicroMessenger|QQ\//.test(ua);
 
     function hideInstall() {
       if (installBtn) installBtn.hidden = true;
@@ -568,35 +583,174 @@
       }, 2800);
     }
 
+    /* ---------------- Service Worker 注册与更新提示 ---------------- */
+    var swUpdateBtn = document.getElementById("sw-update");
+    var swReg = null;
+    var swReloading = false;
+    var lastUpdateCheck = Date.now();
+    var UPDATE_CHECK_INTERVAL = 10 * 60 * 1000;
+
+    function showUpdate() {
+      if (!swUpdateBtn) return;
+      // 只有已被旧版本 SW 接管的页面才提示更新：首次安装不打扰
+      if (!navigator.serviceWorker || !navigator.serviceWorker.controller) return;
+      if (swReloading) return;
+      swUpdateBtn.hidden = false;
+    }
+
+    function trackWorker(worker) {
+      if (!worker) return;
+      worker.addEventListener("statechange", function () {
+        if (worker.state === "installed" && navigator.serviceWorker.controller) {
+          showUpdate();
+        }
+      });
+    }
+
+    if (
+      "serviceWorker" in navigator &&
+      (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")
+    ) {
+      navigator.serviceWorker.addEventListener("controllerchange", function () {
+        if (!swReloading) return;
+        swReloading = false;
+        location.reload();
+      });
+
+      if (swUpdateBtn) {
+        swUpdateBtn.addEventListener("click", function () {
+          if (swUpdateBtn.disabled) return;
+          swUpdateBtn.disabled = true;
+          swUpdateBtn.textContent = "正在更新…";
+          swUpdateBtn.setAttribute("aria-label", "正在更新，请稍候");
+          try {
+            if (swReg && swReg.waiting) {
+              swReloading = true;
+              swReg.waiting.postMessage({ type: "SKIP_WAITING" });
+              // 兜底：若 controllerchange 迟迟未到，2.5s 后直接刷新
+              window.setTimeout(function () {
+                if (swReloading) location.reload();
+              }, 2500);
+            } else {
+              location.reload();
+            }
+          } catch (err) {
+            location.reload();
+          }
+        });
+      }
+
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("./sw.js")
+          .then(function (reg) {
+            swReg = reg;
+            lastUpdateCheck = Date.now();
+            if (reg.waiting && navigator.serviceWorker.controller) showUpdate();
+            if (reg.installing) trackWorker(reg.installing);
+            reg.addEventListener("updatefound", function () {
+              trackWorker(reg.installing);
+            });
+          })
+          .catch(function () {});
+      });
+
+      // 页面回到前台时静默检查更新（最多每 10 分钟一次）
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState !== "visible") return;
+        if (!swReg) return;
+        if (Date.now() - lastUpdateCheck < UPDATE_CHECK_INTERVAL) return;
+        lastUpdateCheck = Date.now();
+        try {
+          var p = swReg.update();
+          if (p && p.catch) p.catch(function () {});
+        } catch (err) {
+          /* 静默 */
+        }
+      });
+    }
+
+    /* ---------------- 安装到桌面：Chromium 走 prompt，iOS Safari 走引导弹层 ---------------- */
     window.addEventListener("beforeinstallprompt", function (event) {
       event.preventDefault();
       deferredPrompt = event;
       if (installBtn && !standalone) installBtn.hidden = false;
     });
 
+    // iOS Safari 不触发 beforeinstallprompt：直接显示「安装」按钮，点击后展示图文引导
+    if (installBtn && isSafari && !standalone) installBtn.hidden = false;
+
+    var iosModal = document.getElementById("ios-install");
+    var iosClose = document.getElementById("ios-install-close");
+    var iosOk = document.getElementById("ios-install-ok");
+    var iosReturnFocus = null;
+
+    function openIosGuide() {
+      if (!iosModal) return;
+      iosReturnFocus = document.activeElement;
+      iosModal.hidden = false;
+      try {
+        document.documentElement.style.overflow = "hidden";
+      } catch (err) {}
+      if (iosClose && iosClose.focus) iosClose.focus();
+    }
+
+    function closeIosGuide() {
+      if (!iosModal || iosModal.hidden) return;
+      iosModal.hidden = true;
+      try {
+        document.documentElement.style.overflow = "";
+      } catch (err) {}
+      var target = iosReturnFocus || installBtn;
+      iosReturnFocus = null;
+      if (target && target.focus) {
+        try {
+          target.focus();
+        } catch (err) {}
+      }
+    }
+
+    if (iosModal) {
+      if (iosClose) iosClose.addEventListener("click", closeIosGuide);
+      if (iosOk) iosOk.addEventListener("click", closeIosGuide);
+      iosModal.addEventListener("click", function (event) {
+        if (event.target === iosModal) closeIosGuide();
+      });
+      document.addEventListener("keydown", function (event) {
+        if (iosModal.hidden) return;
+        if (event.key === "Escape" || event.key === "Esc") {
+          event.preventDefault();
+          closeIosGuide();
+        }
+      });
+    }
+
     if (installBtn) {
       installBtn.addEventListener("click", function () {
-        if (!deferredPrompt) {
+        if (deferredPrompt) {
+          var promptEvent = deferredPrompt;
+          deferredPrompt = null;
           hideInstall();
+          try {
+            promptEvent.prompt();
+            if (promptEvent.userChoice && promptEvent.userChoice.then) {
+              promptEvent.userChoice
+                .then(function (choice) {
+                  if (choice && choice.outcome === "accepted") {
+                    toast("已安装到桌面 · 下次从桌面直接打开 ✦");
+                  }
+                })
+                .catch(function () {});
+            }
+          } catch (err) {
+            /* 安装提示不可用：保持安静 */
+          }
           return;
         }
-        var promptEvent = deferredPrompt;
-        deferredPrompt = null;
-        hideInstall();
-        try {
-          promptEvent.prompt();
-          if (promptEvent.userChoice && promptEvent.userChoice.then) {
-            promptEvent.userChoice
-              .then(function (choice) {
-                if (choice && choice.outcome === "accepted") {
-                  toast("已安装到桌面 · 下次从桌面直接打开 ✦");
-                }
-              })
-              .catch(function () {});
-          }
-        } catch (err) {
-          /* 安装提示不可用：保持安静 */
+        if (isSafari && !standalone && iosModal) {
+          openIosGuide();
+          return;
         }
+        hideInstall();
       });
     }
 

@@ -53,3 +53,6 @@ blob-report/
 tests/e2e/__screenshots__/
 .vitest/
 coverage/
+
+# ===== 生产构建产物（scripts/build.mjs 生成） =====
+dist/

@@ -66,6 +66,9 @@ const els = {
   open: $("m-open"),
   reset: $("m-reset"),
   url: $("m-url"),
+  qr: $("m-qr"),
+  qrDownload: $("m-qr-download"),
+  qrStatus: $("m-qr-status"),
   card: $("preview-card"),
   pvTo: $("pv-to"),
   pvMsg: $("pv-msg"),
@@ -183,6 +186,168 @@ function buildUrl() {
   return url.toString();
 }
 
+/* ---------------- 二维码（qrcode-generator，经典脚本全局 qrcode） ---------------- */
+
+const QR_QUIET = 4;            // 静区：4 个模块（QR 规范要求）
+const QR_DARK = "#0b1a12";     // 深松绿黑，保证与米白底高对比
+const QR_LIGHT = "#fffaf0";
+const QR_SVG_NS = "http://www.w3.org/2000/svg";
+const QR_DEBOUNCE = 110;
+
+const qrState = { text: "", ok: false, qr: null };
+let qrTimer = 0;
+let qrStatusTimer = 0;
+
+/** 把二维码矩阵按行合并为连续色块路径，减少节点数与路径长度 */
+function qrPathData(qr, quiet) {
+  const n = qr.getModuleCount();
+  let d = "";
+  for (let r = 0; r < n; r++) {
+    let c = 0;
+    while (c < n) {
+      if (!qr.isDark(r, c)) { c += 1; continue; }
+      const start = c;
+      while (c < n && qr.isDark(r, c)) c += 1;
+      d += `M${start + quiet},${r + quiet}h${c - start}v1h-${c - start}z`;
+    }
+  }
+  return d;
+}
+
+function buildQrSvg(qr) {
+  const total = qr.getModuleCount() + QR_QUIET * 2;
+  const svg = document.createElementNS(QR_SVG_NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${total} ${total}`);
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  svg.setAttribute("shape-rendering", "crispEdges");
+  svg.setAttribute("class", "qr-svg");
+  const bg = document.createElementNS(QR_SVG_NS, "rect");
+  bg.setAttribute("width", String(total));
+  bg.setAttribute("height", String(total));
+  bg.setAttribute("fill", QR_LIGHT);
+  const path = document.createElementNS(QR_SVG_NS, "path");
+  path.setAttribute("fill", QR_DARK);
+  path.setAttribute("d", qrPathData(qr, QR_QUIET));
+  svg.append(bg, path);
+  return svg;
+}
+
+function showQrError(message) {
+  qrState.ok = false;
+  qrState.qr = null;
+  qrState.text = "";
+  els.qr.classList.add("is-error");
+  const p = document.createElement("p");
+  p.className = "qr-card__fallback";
+  p.textContent = message;
+  els.qr.replaceChildren(p);
+  if (els.qrDownload) els.qrDownload.disabled = true;
+}
+
+function setQrStatus(message, isError) {
+  if (!els.qrStatus) return;
+  clearTimeout(qrStatusTimer);
+  els.qrStatus.textContent = message;
+  els.qrStatus.classList.toggle("is-err", !!isError);
+  if (message) {
+    qrStatusTimer = setTimeout(() => {
+      els.qrStatus.textContent = "";
+      els.qrStatus.classList.remove("is-err");
+    }, 2400);
+  }
+}
+
+/** 同步渲染二维码：任何异常都退化为可读提示，不向外抛错 */
+function renderQr(url) {
+  const text = String(url == null ? "" : url);
+  const lib = window.qrcode;
+  if (typeof lib !== "function") {
+    showQrError("二维码生成失败，可直接复制上方链接");
+    return false;
+  }
+  try {
+    const qr = lib(0, "M");   // 0 = 自动选择最小版本，纠错等级 M
+    qr.addData(text);
+    qr.make();
+    qrState.qr = qr;
+    qrState.ok = true;
+    qrState.text = text;
+    els.qr.classList.remove("is-error");
+    els.qr.replaceChildren(buildQrSvg(qr));
+    if (els.qrDownload) els.qrDownload.disabled = false;
+    return true;
+  } catch (e) {
+    showQrError("二维码生成失败，可直接复制上方链接");
+    return false;
+  }
+}
+
+/** 链接变化后的防抖更新（表单输入、主题切换、重置都会经过 render） */
+function scheduleQr(url) {
+  clearTimeout(qrTimer);
+  qrTimer = setTimeout(() => {
+    qrTimer = 0;
+    renderQr(url);
+  }, QR_DEBOUNCE);
+}
+
+/** 立即执行待处理的二维码更新（下载前调用，保证矩阵与链接一致） */
+function flushQr() {
+  if (qrTimer) {
+    clearTimeout(qrTimer);
+    qrTimer = 0;
+    renderQr(buildUrl());
+  }
+}
+
+/** 把当前二维码画到离屏 canvas 并导出 PNG（≥512px，含 4 模块静区） */
+function downloadQrPng() {
+  flushQr();
+  const url = buildUrl();
+  if (!qrState.ok || qrState.text !== url) renderQr(url);
+  const qr = qrState.qr;
+  if (!qr) {
+    setQrStatus("二维码还没准备好，请稍后再试", true);
+    return;
+  }
+  try {
+    const n = qr.getModuleCount();
+    const total = n + QR_QUIET * 2;
+    const scale = Math.max(8, Math.ceil(512 / total));
+    const size = total * scale;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("canvas 2d context unavailable");
+    ctx.fillStyle = QR_LIGHT;
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = QR_DARK;
+    for (let r = 0; r < n; r++) {
+      let c = 0;
+      while (c < n) {
+        if (!qr.isDark(r, c)) { c += 1; continue; }
+        const start = c;
+        while (c < n && qr.isDark(r, c)) c += 1;
+        ctx.fillRect((start + QR_QUIET) * scale, (r + QR_QUIET) * scale, (c - start) * scale, scale);
+      }
+    }
+    const dataUrl = canvas.toDataURL("image/png");
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = "xmas-qr.png";
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setQrStatus("二维码已保存为 xmas-qr.png", false);
+  } catch (e) {
+    setQrStatus("二维码图片导出失败，可长按或截图保存", true);
+  }
+}
+
 /* ---------------- 渲染 ---------------- */
 
 function applyTheme(key) {
@@ -249,6 +414,7 @@ function render() {
   const url = buildUrl();
   els.url.value = url;
   els.open.href = url;
+  scheduleQr(url);
 }
 
 /* ---------------- 复制（Clipboard API + execCommand 兜底） ---------------- */
@@ -350,6 +516,8 @@ for (const input of els.themeInputs) {
 
 els.copy.addEventListener("click", handleCopy);
 
+if (els.qrDownload) els.qrDownload.addEventListener("click", downloadQrPng);
+
 els.reset.addEventListener("click", () => {
   state.to = "";
   state.from = "";
@@ -404,9 +572,17 @@ function init() {
   els.from.value = state.from;
   els.msg.value = state.msg;
   render();
+  // 首屏立即出码，不让首访者等防抖
+  clearTimeout(qrTimer);
+  qrTimer = 0;
+  renderQr(buildUrl());
 }
 
 init();
 
 // 供调试与自动化测试读取（不影响页面行为）
-window.__maker = { state, buildUrl, THEMES };
+window.__maker = { state, buildUrl, THEMES, renderQr, flushQr, downloadQrPng };
+Object.defineProperty(window.__maker, "qrText", {
+  get: () => qrState.text,
+  enumerable: true,
+});

@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
+    "build": "node scripts/build.mjs",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:pwa": "playwright test tests/e2e/pwa.spec.js",
@@ -27,6 +28,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
+    "esbuild": "0.28.2",
     "vitest": "^5.1.2"
   }
 }

@@ -277,3 +277,28 @@ Vite / esbuild 打包与内容哈希、MediaPipe Worker 化、照片合批、模
 | bloom mip + DOF + LUT | ⬜ | 现有两级 bloom + ACES 已够用，景深与 LUT 属锦上添花 |
 
 **离「最强」还剩什么**：工程上，构建化 + 内容哈希、MediaPipe Worker、模块拆分是最后三块硬骨头；体验上，离线时的默认照片清单（`photos/photos.json` 未预缓存，离线打开树在但默认照片为空，已看过的图仍走缓存）、iOS Safari 无安装按钮（系统限制）、手势在极端光照下的鲁棒性（依赖 MediaPipe 模型本身）是已知边界。
+
+---
+
+## 十一、第三轮进展（2026-12-19，离线完整化 / 二维码分享 / 生产构建 / 精简模式）
+
+详细实现与实测数据见 `OPTIMIZATION.md` 第二十二节。状态：✅ 已完成 / ◐ 部分完成 / ⬜ 仍留后续。
+
+| 方向 | 状态 | 说明 |
+| --- | --- | --- |
+| 离线完整相册 | ✅ | `sw.js` 升至 `xmas-v2`，PRECACHE 25 → 51 项（新增 `vendor/qrcode/qrcode.js`、`photos/photos.json` 与 24 张默认照片约 2.5MB）；断网刷新后默认相册完整可用，E2E 验证离线可取清单与照片 |
+| SW 更新提示 | ✅ | `#sw-update` 仅在有 controller 且新 worker 就绪时显示，点击 `SKIP_WAITING` + `controllerchange` 刷新；首次安装不提示 |
+| iOS 安装引导 | ✅ | iOS Safari（排除微信/QQ/第三方壳）显示安装入口并弹出「分享 → 添加到主屏幕」图文弹层，焦点陷阱 / Esc / 遮罩 / 滚动锁定齐全 |
+| 二维码分享 | ✅ | vendor `qrcode-generator` 2.0.4（MIT，离线）；制作器输出二维码卡片 + 下载 PNG；主站分享弹层含二维码 / 链接 / 复制 / 系统分享；jsQR 独立反解与链接逐字一致 |
+| 生产构建 + 内容哈希 | ✅ | `npm run build`（esbuild 0.28.2）：app/styles/maker 四个入口 8 位内容哈希、HTML 重写、`sw.js` 版本与预缓存映射（47 项）、`build-manifest.json` 可复现；`dist/` 可浏览器运行；CI 增加构建步骤；**部署形态仍为 main 根目录零构建**，dist 为可选产物 |
+| 精简模式 | ✅ | `?lite=1`：低档 + 关自动降档 + 渲染比例 0.85 + 停自动烟花/流星/雪橇/风摆/漂移；实测场景完整 0 错误 |
+| 帧循环分配 | ✅ | 复用 Set / Color 临时对象，雪橇尾迹发射去闭包 |
+| 测试与 CI | ✅ | Vitest 34 → 43 项（新增构建测试 6 项与 PWA 新契约）；Playwright 5 → 12 项（PWA 3 + 新功能 6 + 冒烟 3） |
+| MediaPipe Worker 化 | ⬜ | 推理仍在主线程 rAF 内节流执行；Worker + OffscreenCanvas 可进一步隔离掉帧，但 MediaPipe 的 DOM 依赖与验证成本高，暂留后续 |
+| 照片合批 | ⬜ | 每张照片仍是独立网格 + 贴图，24 张规模下绘制调用可接受 |
+| 模块拆分 | ⬜ | `main.js` 约 4900 行、`app.js` 约 3900 行；已有 esbuild 打包能力，后续可按场景 / 后处理 / UI 渐进拆分 |
+| 外部 HDRI / glTF 资产 | ⬜ | 保持零外部资源与程序化几何，不引入二进制资产 |
+| bloom mip + DOF + LUT | ⬜ | 现有两级 bloom + ACES 已够用，景深与 LUT 属锦上添花 |
+| 线上部署切换到 dist | ⬜ | 生产构建已就绪，但把 GitHub Pages 切到 Actions 产物需要改仓库 Pages 设置与部署流水线，风险高，留待单独决策（当前线上仍是 main 根目录零构建，功能与 dist 一致） |
+
+**离「最强」还剩什么**：构建能力已补齐（可选 dist 产物 + CI 验证），最后两块工程硬骨头是 MediaPipe Worker 化与模块拆分；体验上，手势在极端光照 / 遮挡下的鲁棒性取决于 MediaPipe 模型本身，iOS 安装引导已补但真机菜单文案会随系统版本略有差异，二维码已用 jsQR 独立反解验证。
