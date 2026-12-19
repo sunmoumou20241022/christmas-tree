@@ -210,3 +210,44 @@
 - **不建议追的**：写实扫描级角色资产、大编制原创配乐、多语言、年度运营、全球 CDN——边际收益低且不可持续；用风格化、程序化与单点极致替代。
 
 > 与其做一个「更小的 Santa Tracker」，不如做「只有这棵树能给的 3 分钟」。
+
+---
+
+## 九、修复进展（2026-12-19 落地记录）
+
+本轮按第六节路线图逐条修复，详细实现与实测数据见 `OPTIMIZATION.md` 第二十节。状态：✅ 已完成 / ◐ 部分完成（说明见备注）。
+
+### P0（全部完成）
+
+| 编号 | 状态 | 落地位置与要点 |
+| --- | --- | --- |
+| P0-1 延迟加载手势模型 | ✅ | `app.js` 顶层调用删除，`ensureHandModel()` 只在 `startCamera()` 点击后触发；E2E 断言 demo 路径零 `.wasm/.task/vision_bundle` 请求 |
+| P0-2 服务端生产化 | ✅ | `server.js`：`PORT/HOST`、br+gzip 懒加载预压缩与内存缓存、弱 ETag/304、分级 `Cache-Control`、HEAD/405、`%00`/越界/点开头路径防护、fs 全 try/catch |
+| P0-3 渲染白送优化 | ✅ | `revealBeam.visible=false`、揭示分支条件化（`rnoise` 只在揭示期间算）、照片 `forceSinglePass`、无照片跳过照片 pass、DPR 像素预算（2.6e6） |
+| P0-4 抗锯齿 | ✅ | `sceneRT` 按档位 4×/2×/0 MSAA（WebGL2），低档 `COMPOSITE_FRAG` 内置 FXAA |
+| P0-5 合成后处理 | ✅ | 暗角、动态颗粒、边缘色差、分离色调；照片层保持独立 pass（不改其原色与清晰度） |
+| P0-6 字体落地 | ✅ | `fonts/` 5 个 latin woff2 自托管 + preload + `font-display: swap`，移除 Google Fonts；中文走系统衬线栈 |
+| P0-7 head 元信息 | ✅ | description / theme-color / robots / OG / Twitter / canonical / `favicon.svg` / `robots.txt` |
+| P0-8 无摄像头用户扶正 | ✅ | 去 `.is-live` 门控；`#quick-actions`（许个愿 / 放烟花 / 收下祝福）；欢迎卡去黑话 |
+| P0-9 文案修正 | ✅ | `[data-year]` 动态年份；「写给 TA 的落款」；`#invite-sign` / `#invite-to`；空状态 `#gallery-empty`；`viewerDesc` 动态生成 |
+| P0-10 三个真 bug | ✅ | `main.js` 取消/回收 `photoJobs` 与位图；上传标题按 id 持久化；`server.js` try/HEAD |
+
+### P1（主体完成）
+
+| 方向 | 状态 | 说明 |
+| --- | --- | --- |
+| 输入质量 | ✅ | One-Euro 滤波 + 置信度门控 + `window.__xmasPointer` 连续量接 3D（粒子吸引子 / 树旋转）+ `drawTrail` 用 `leadHandIdx` |
+| 手势训练师 | ✅ | 类表补 `victory / thumbsup / wave`，ML 接管时规则引擎不再双触发 |
+| 摄像头生命周期 | ✅ | `track.stop()`、前后置切换、中文错误指引、页面隐藏暂停 |
+| 音频 | ✅ | 三层音乐盒（低音铺底 + 3/4 拍旋律 + 铃音点缀） |
+| 送礼人在场 | ✅ | `?to=&from=&msg=` 与 `gift.json` 覆盖请帖称呼 / 落款 / 题字 |
+| 终章 + 贺卡 | ✅ | `playFinale()` + `__xmasCapture()` + 2D canvas 贺卡 PNG |
+| 持久化 | ✅ | 上传照片 Blob 与题字存 IndexedDB，配额异常降级 |
+| 可访问性 | ✅ | 焦点陷阱 / Esc / 焦点归还、`prefers-reduced-motion`、字号 ≥11px、触控 ≥40px、对比度、`noscript` |
+| 视觉资产 | ◐ | 程序化环境贴图由 4 块灯板扩到 13 块 + 三盏真实光源；**未引入外部 HDRI 文件**（保持零外部请求）；**未开阴影贴图**（雪地 / 雪人 / 松树是烘焙顶点色 + 自定义着色器，无受影面，开阴影只多一趟阴影渲染） |
+| 次级运动 | ✅ | 挂饰微风摆动、待机镜头呼吸漂移、手势吸引子；主题换色仍是瞬时切换（未做颜色插值转场） |
+| 测试与 CI | ✅ | Vitest 18 项 + Playwright 3 项 + GitHub Actions（unit / e2e） |
+
+### P2（本轮未做，留作后续）
+
+Vite / esbuild 打包与内容哈希、MediaPipe Worker 化、照片合批、模块拆分、PWA、glTF 资产、bloom mip + DOF + LUT、礼物制作器。其中构建化会改变 GitHub Pages 的部署形态（当前从 main 根目录直接托管、零构建），需要单独立项。

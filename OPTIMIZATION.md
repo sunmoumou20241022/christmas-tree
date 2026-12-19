@@ -1052,3 +1052,62 @@ A/B 对照：`?nopreboot=1`（点进入才开始建）实测构建 114 ms + 预�
 | 时序 | `?perf=1` 读取 `app:enter / intro-none / show:start` | 揭示 3.4 s 结束后才触发点灯仪式；`intro` 1.1 s 后 `display:none` |
 | 语法 | `node --check main.js app.js store.js server.js` | 通过 |
 | 控制台错误 | 完整走一遍签收 → 揭示 → 入场 | 0 |
+
+---
+
+## 二十、按 GAP-ANALYSIS 路线图补齐 P0 / P1（2026-12-19）
+
+对照 `GAP-ANALYSIS.md` 的 P0-1 ~ P0-10 与 P1 清单逐条落地，五路并行（渲染、交互、页面、服务端、测试），合并后统一验证。
+
+### 20.1 渲染管线（`main.js`）
+
+1. **DPR 像素预算**（P0-3）：`budgetDpr(t) = max(0.7, min(devicePixelRatio, tier.dpr, sqrt(2.6e6 / (w·h))))`；新增 `applyDpr()` 统一把 `quality.dpr` 同步到 `renderer.setPixelRatio` 与所有 `uDpr` uniform（含雪橇尾迹 `size`），初始化 / 降档 / resize 三处调用。1440×900@2x 由 518 万像素降到 260 万像素。
+2. **`sceneRT` MSAA**（P0-4）：`msaaSamples()` = 高档 4× / 中档 2× / 低档 0（仅 WebGL2）；降档时改 `samples` 并 `dispose()` 让下一帧按新采样数重建。低档在 `COMPOSITE_FRAG` 里走紧凑版 FXAA（3×3 亮度找边 + 方向受限混合），补回抗锯齿。
+3. **合成后处理**（P0-5）：`COMPOSITE_FRAG` 新增 `uTime / uVignette / uGrain / uAberration / uFxaa / uTexel` —— 径向色差（边缘 RGB 分离）、分离色调（暗部偏青蓝 / 亮部偏暖金）、暗角、sRGB 编码后的胶片颗粒；低档关闭色差与颗粒、暗角减弱。
+4. **光幕揭示白送开销**（P0-3）：`revealCur >= 1` 后整段揭示分支（含 `rnoise` 噪声、亮带、夜色混合）被 `if (revealing)` 跳过；`updateReveal` 结束时把 `revealBeam.visible = false` 并清零强度，`playEntrance` 重新置可见。
+5. **照片层**：相框与光晕材质 `forceSinglePass: true`（双面透明平面不再画两趟）；`photoObjects.length === 0` 时整趟照片 pass 跳过；`removePhoto` 取消并回收仍在解码的 `photoJobs`（`job.cancelled`，位图 `close()`）。
+6. **光照**（P1-1）：新增 `buildLights()` —— 半球光（天光 `sky.haze` / 地面 `sky.ground`）+ 冷月光方向光（`sky.moon`，1.15）+ 暖侧光方向光（`sky.glow`，0.5），随主题换色；`buildEnvironment()` 灯板由 4 块增到 13 块（7 块低角度地平线暖带 + 2 块高空冷光），金属挂饰侧面反射连续。**未开阴影贴图**：雪地 / 雪人 / 松树是烘焙顶点色 + 自定义着色器，没有受影面，开阴影只多一趟阴影渲染。
+7. **次级运动**（P1）：`updateOrnaments(k, time)` 增加微风摆动（按高度分相位，越高越明显，散开时随 `1-ki` 渐弱；低档与 reduced-motion 关闭）；待机 6 秒后镜头绕树呼吸漂移（±0.9°，`controls` 的 `start/end` 记录交互时间）；手势吸引子：`window.__xmasPointer` → 过树心平面求交 → 转树根局部坐标写入 `treeUniforms.uPtr / uPtrAmt`，`VERT` 里按 `exp(-d²·0.022)` 把附近粒子拉向指尖，捏合与双手间距加强强度，双手连线角度驱动树旋转。
+8. **其他**：`window.__xmasCapture()` 同步渲染一帧后 `toDataURL`（不常驻 `preserveDrawingBuffer`），供贺卡导出；`REDUCED_MOTION` 下揭示速度 ×3.2。
+
+### 20.2 交互与手势（`app.js` / `gesture-learn.js`）
+
+- **延迟加载手势模型**（P0-1）：删除顶层 `loadHandModel()`，改为 `ensureHandModel()` 仅在 `startCamera()` 点击后调用；demo 路径零 MediaPipe 请求（E2E 断言）；加载失败给中文指引并允许回退。
+- **摄像头生命周期**（P1）：`stopCameraTracks()` 在关闭 / 切换 / 离开时 `track.stop()`；前置 / 后置可切换；`NotAllowedError / NotFoundError / NotReadableError / OverconstrainedError / SecurityError` 映射为中文可操作提示；`visibilitychange` 隐藏时暂停推理循环。
+- **输入质量**（P1）：`OneEuroFilter` 对 21 点逐槽位平滑（掉手重置）；`handedness` 分数与关键点可见度做置信度门控；`updateXmasPointer()` 输出 `{x, y, active, pinch, spread, rotate}`；`drawTrail` 与训练师统一用 `leadHandIdx`。
+- **训练师补全**（P1）：`CLASSES` 增加 `victory / thumbsup / wave`（数字键 7/8/9），`applyTakeover` 为三类做边沿触发 + 冷却，规则引擎的比耶 / 点赞 / 挥手脉冲在 `mlDriving` 时跳过，避免双触发。
+- **持久化与分享**（P1）：上传照片（Blob）与题字写 IndexedDB，配额异常降级为内存并提示；照片标题按 id 存 localStorage；`?to=&from=&msg=` 与 `gift.json` 覆盖请帖称呼 / 落款 / 题字；`playFinale()` 终章 + 2D canvas 贺卡 PNG。
+- **可访问性 JS**（P1）：`pushDialog / popDialog` 焦点陷阱、Esc 关闭、焦点归还；`prefers-reduced-motion` 置 `window.__xmasReducedMotion` 并缩短签收 / 揭示等待；快捷按钮 `#btn-wish / #btn-firework / #btn-finale` 接线；空状态 `#gallery-empty` 随照片数量切换。
+
+### 20.3 页面与样式（`index.html` / `styles.css`）
+
+- head：description、theme-color、robots、Open Graph、Twitter Card、canonical、`favicon.svg`、`robots.txt`、`lang="zh-CN"`。
+- 字体：Cormorant Garamond 400/600 + Outfit 300/400/500 共 5 个 latin woff2（约 88 KB）自托管到 `fonts/`，`font-display: swap` + preload，移除 Google Fonts 外链；中文走系统宋体 / 衬线栈。
+- 可读性与触控：`styles.css` 中 `< 11px` 的字号全部提升（正则扫描 0 处）；`--ivory-faint` 提到 0.55；移动端可点区域 ≥ 40px；`:focus-visible` 描边。
+- 语义：弹层 `role="dialog"` + `aria-modal` + `aria-labelledby`，状态区 `aria-live`，图标按钮补 `aria-label`，`<noscript>` 请帖兜底。
+- 文案：年份改 `[data-year]` 动态填充（内联脚本立即执行）；「写一句只给她的话」→「写给 TA 的落款」；请帖落款 `#invite-sign` / 称呼 `#invite-to`；欢迎卡去开发黑话。
+- 布局：`.is-live` 门控移除（仅保留摄像头面板自身的 live 态）；新增 `#quick-actions` 三按钮、`#gallery-empty`；`prefers-reduced-motion` 媒体查询覆盖长动画。
+
+### 20.4 服务端与音频（`server.js` / `audio.js`）
+
+- `server.js`：`PORT` / `HOST` 环境变量（默认 `127.0.0.1:5173`）、EADDRINUSE 中文提示；文本类 br + gzip 懒加载预压缩与内存缓存（mtime/size 失效），wasm/task 仅 gzip；弱 ETag + `If-None-Match` / `If-Modified-Since` → 304；分级 `Cache-Control`；HEAD / 405；`decodeURIComponent` / `%00` / 越界 / 点开头路径拒绝；fs 全 try/catch。实测：`/` br 5.5 KB、`three.module.js` br 225 KB、wasm gzip 2.93 MB、task gzip 5.83 MB，304 与 HEAD 行为正确。
+- `audio.js`：三层音乐盒（低音铺底 / 16 小节 3/4 拍旋律 / 高音铃与雪橇铃），`startAmbient / stopAmbient / sfx / setMuted / isMuted` 兼容原有调用，`hidden` 与静音时暂停排程。
+
+### 20.5 测试与 CI
+
+- `tests/server.test.js`（6 项）：压缩、ETag/304、HEAD、`/api/photos` 24 条、路径穿越、`%00`。
+- `tests/static.test.js`（12 项）：head 元信息、无硬编码年份、无外链字体、相对路径、最小字号 ≥ 11px、`@font-face`、reduced-motion、main.js 本轮标记、照片清单与 favicon/robots 存在。
+- `tests/e2e/smoke.spec.js`（3 项）：首屏请帖 + demo 路径零 MediaPipe 请求 + 零报错 + 快捷按钮可见；许愿 / 烟花按钮有反馈；390×844 移动端无横向滚动。
+- `.github/workflows/ci.yml`：`unit`（lint:js + vitest）与 `e2e`（playwright chromium）两个 job。
+
+### 20.6 验证
+
+| 项目 | 方法 | 结果 |
+| --- | --- | --- |
+| 语法 | `npm run lint:js` | 5 个文件全部通过 |
+| 单元 / 静态 / 服务端 | `npm test` | 2 个文件 18 项全部通过 |
+| 高画质路径（MSAA 4×） | `?quality=high&perf=1` 进入 demo | 渲染正常、`reveal-beam` 结束后 `visible=false`、0 控制台错误 |
+| 默认画质 | 1440×900 进入 demo 截图 | 场景完整、光幕结束、照片逐张挂上、快捷按钮与手势坞可见 |
+| 请帖 | 1440×900 / 390×844 截图 | 卡片、火漆印、两个按钮完整，移动端无横向滚动（scrollWidth = 390） |
+| 快捷操作 | 点击 `#btn-wish` / `#btn-firework` / `__xmasFinale()` | 心愿短句浮现、烟花触发、终章流程无报错 |
+| 线上 | GitHub Pages | 见提交后的部署验证 |

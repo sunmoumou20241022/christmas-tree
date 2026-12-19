@@ -1,9 +1,56 @@
+/* ---------- Self-hosted fonts (latin subset only; 中文走系统字体栈) ---------- */
+
+@font-face {
+  font-family: "Cormorant Garamond";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local("Cormorant Garamond"), url("./fonts/cormorant-garamond-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Cormorant Garamond";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: local("Cormorant Garamond SemiBold"), url("./fonts/cormorant-garamond-latin-600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Outfit";
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: local("Outfit Light"), url("./fonts/outfit-latin-300-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Outfit";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local("Outfit Regular"), url("./fonts/outfit-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Outfit";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: local("Outfit Medium"), url("./fonts/outfit-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
   --night: #030b08;
   --night-2: #07130f;
   --ivory: #f8f0dd;
   --ivory-soft: rgba(248, 240, 221, 0.68);
-  --ivory-faint: rgba(248, 240, 221, 0.38);
+  --ivory-faint: rgba(248, 240, 221, 0.55);
   --gold: #d9b370;
   --gold-bright: #ffe0a0;
   --gold-dim: rgba(217, 179, 112, 0.45);
@@ -14,8 +61,8 @@
   --glass: rgba(6, 16, 12, 0.58);
   --glass-strong: rgba(5, 13, 10, 0.82);
   --serif-en: "Cormorant Garamond", "Iowan Old Style", Georgia, serif;
-  --serif-zh: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
-  --sans: "Outfit", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --serif-zh: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "Source Han Serif CN", "SimSun", serif;
+  --sans: "Outfit", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-soft: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
@@ -57,10 +104,14 @@ button {
 }
 
 button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
 [tabindex]:focus-visible,
+[role="button"]:focus-visible,
 textarea:focus-visible {
-  outline: 1px solid var(--gold-bright);
-  outline-offset: 4px;
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 3px;
 }
 
 svg {
@@ -173,19 +224,19 @@ svg {
   align-items: center;
   gap: 8px;
   color: var(--gold);
-  font-size: 9px;
+  font-size: 11.5px;
   font-weight: 400;
   letter-spacing: 0.34em;
   text-transform: uppercase;
 }
 
-.kicker span {
+.kicker > span:not([data-year]) {
   width: 22px;
   height: 1px;
   background: linear-gradient(90deg, transparent, var(--gold-dim));
 }
 
-.kicker span:last-child {
+.kicker > span:last-child {
   background: linear-gradient(90deg, var(--gold-dim), transparent);
 }
 
@@ -218,7 +269,7 @@ svg {
   display: flex;
   align-items: center;
   gap: 3px;
-  height: 46px;
+  height: 48px;
   padding: 4px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -235,8 +286,8 @@ svg {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   color: var(--ivory-soft);
   transition: color 240ms var(--ease-soft), background 240ms var(--ease-soft), transform 240ms var(--ease-soft);
@@ -323,17 +374,11 @@ svg {
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.14);
   backdrop-filter: blur(20px) saturate(1.18);
   -webkit-backdrop-filter: blur(20px) saturate(1.18);
-  transform: translateX(-50%) translateY(-8px);
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 500ms var(--ease-out), transform 600ms var(--ease-out), visibility 500ms;
-  pointer-events: none;
-}
-
-.is-live .gesture-pill {
+  transform: translateX(-50%) translateY(0);
   opacity: 1;
   visibility: visible;
-  transform: translateX(-50%) translateY(0);
+  transition: opacity 500ms var(--ease-out), transform 600ms var(--ease-out), visibility 500ms;
+  pointer-events: none;
 }
 
 .gesture-pill__orb {
@@ -393,7 +438,7 @@ svg {
 }
 
 .gesture-pill__sub {
-  font-size: 8px;
+  font-size: 11.5px;
   font-weight: 300;
   letter-spacing: 0.08em;
   color: var(--ivory-faint);
@@ -438,14 +483,9 @@ svg {
   backdrop-filter: blur(24px) saturate(1.14);
   -webkit-backdrop-filter: blur(24px) saturate(1.14);
   transform: translateX(-50%);
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 700ms var(--ease-out) 120ms, transform 700ms var(--ease-out) 120ms, visibility 700ms;
-}
-
-.is-live .gesture-dock {
   opacity: 1;
   visibility: visible;
+  transition: opacity 700ms var(--ease-out) 120ms, transform 700ms var(--ease-out) 120ms, visibility 700ms;
 }
 
 .gesture-item {
@@ -510,14 +550,16 @@ svg {
 
 .gesture-item__copy b {
   font-family: var(--serif-zh);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 400;
   letter-spacing: 0.15em;
   color: currentColor;
 }
 
+/* 手势栏只保留图标 + 四字标题：说明小字在 11px 可读字号下会把整条手势栏撑得比视口还宽 */
 .gesture-item__copy small {
-  font-size: 8px;
+  display: none;
+  font-size: 11.5px;
   font-weight: 300;
   letter-spacing: 0.06em;
   color: var(--ivory-faint);
@@ -531,20 +573,15 @@ svg {
   z-index: 17;
   transform: translateX(-50%);
   font-family: var(--serif-zh);
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 300;
   letter-spacing: 0.16em;
-  color: rgba(248, 240, 221, 0.5);
+  color: rgba(248, 240, 221, 0.66);
   white-space: nowrap;
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 900ms var(--ease-out) 500ms, visibility 900ms;
-  pointer-events: none;
-}
-
-.is-live .move-hint {
   opacity: 1;
   visibility: visible;
+  transition: opacity 900ms var(--ease-out) 500ms, visibility 900ms;
+  pointer-events: none;
 }
 
 /* ---------- Camera panel ---------- */
@@ -592,7 +629,7 @@ svg {
   height: 22px;
   padding: 0 3px 8px;
   color: var(--ivory-soft);
-  font-size: 8px;
+  font-size: 11.5px;
   letter-spacing: 0.18em;
   text-transform: uppercase;
 }
@@ -683,7 +720,7 @@ svg {
   gap: 10px;
   background: radial-gradient(circle at 50% 50%, rgba(41, 88, 68, 0.2), transparent 70%);
   color: var(--ivory-faint);
-  font-size: 8px;
+  font-size: 11.5px;
   letter-spacing: 0.16em;
   text-transform: uppercase;
   transition: opacity 400ms;
@@ -737,7 +774,7 @@ svg {
 .camera-panel__foot {
   height: 22px;
   padding: 8px 3px 0;
-  font-size: 8.5px;
+  font-size: 11.5px;
   letter-spacing: 0.1em;
   color: var(--ivory-faint);
 }
@@ -825,7 +862,7 @@ svg {
 
 .eyebrow {
   color: var(--gold);
-  font-size: 8px;
+  font-size: 11.5px;
   font-weight: 300;
   letter-spacing: 0.28em;
   text-transform: uppercase;
@@ -934,7 +971,7 @@ svg {
 
 .dropzone > span {
   margin-top: 5px;
-  font-size: 8.5px;
+  font-size: 11.5px;
   letter-spacing: 0.06em;
   color: var(--ivory-faint);
 }
@@ -944,7 +981,7 @@ svg {
   padding: 6px 13px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  font-size: 9px;
+  font-size: 11.5px;
   letter-spacing: 0.12em;
   color: var(--gold-bright);
   transition: background 200ms, border-color 200ms;
@@ -961,7 +998,7 @@ svg {
   gap: 12px;
   margin: 18px 0 12px;
   color: var(--ivory-faint);
-  font-size: 8px;
+  font-size: 11.5px;
   letter-spacing: 0.16em;
 }
 
@@ -982,7 +1019,7 @@ textarea {
   background: rgba(0, 0, 0, 0.17);
   color: var(--ivory);
   font-family: var(--sans);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 300;
   line-height: 1.7;
   letter-spacing: 0.03em;
@@ -1006,7 +1043,7 @@ textarea:focus {
   margin-top: 9px;
   color: var(--gold-bright);
   font-family: var(--serif-zh);
-  font-size: 9.5px;
+  font-size: 12px;
   letter-spacing: 0.12em;
   transition: opacity 200ms;
 }
@@ -1026,7 +1063,7 @@ textarea:focus {
   align-items: center;
   margin: 24px 0 11px;
   color: var(--ivory-faint);
-  font-size: 8.5px;
+  font-size: 11.5px;
   letter-spacing: 0.13em;
 }
 
@@ -1130,7 +1167,7 @@ textarea:focus {
   bottom: 7px;
   overflow: hidden;
   font-family: var(--serif-zh);
-  font-size: 8.5px;
+  font-size: 11.5px;
   letter-spacing: 0.06em;
   color: var(--ivory);
   text-overflow: ellipsis;
@@ -1143,7 +1180,7 @@ textarea:focus {
   border-top: 1px solid var(--line);
   color: var(--ivory-faint);
   font-family: var(--serif-zh);
-  font-size: 8px;
+  font-size: 11.5px;
   letter-spacing: 0.13em;
   text-align: center;
 }
@@ -1182,7 +1219,8 @@ textarea:focus {
 /* 大图打开时压低背景手势 UI */
 .viewer-open .gesture-pill,
 .viewer-open .gesture-dock,
-.viewer-open .move-hint {
+.viewer-open .move-hint,
+.viewer-open .quick-actions {
   opacity: 0 !important;
   visibility: hidden !important;
 }
@@ -1376,7 +1414,7 @@ textarea:focus {
 
 .photo-viewer__caption p:first-child {
   color: var(--gold);
-  font-size: 8px;
+  font-size: 11.5px;
   letter-spacing: 0.3em;
   text-transform: uppercase;
 }
@@ -1474,7 +1512,7 @@ textarea:focus {
   align-items: center;
   gap: 10px;
   transform: translateX(-50%);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.3em;
   color: var(--ivory-faint);
   opacity: 0;
@@ -1546,7 +1584,7 @@ textarea:focus {
   gap: 9px;
   transform: translateX(-50%);
   font-family: var(--serif-zh);
-  font-size: 9px;
+  font-size: 11.5px;
   font-weight: 300;
   letter-spacing: 0.14em;
   color: var(--ivory-faint);
@@ -1690,7 +1728,7 @@ textarea:focus {
   inset: 15px;
   pointer-events: none;
   color: rgba(230, 196, 130, 0.45);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1;
 }
 
@@ -1782,13 +1820,13 @@ textarea:focus {
   opacity: 0.85;
 }
 
-.invite__eyebrow span {
+.invite__eyebrow > span:not([data-year]) {
   width: 44px;
   height: 1px;
   background: linear-gradient(90deg, transparent, rgba(230, 196, 130, 0.55));
 }
 
-.invite__eyebrow span:last-child {
+.invite__eyebrow > span:last-child {
   background: linear-gradient(90deg, rgba(230, 196, 130, 0.55), transparent);
 }
 
@@ -1838,7 +1876,7 @@ textarea:focus {
   width: min(260px, 72%);
   margin: 20px auto 0;
   color: var(--gold);
-  font-size: 9px;
+  font-size: 11.5px;
 }
 
 .invite__rule::before,
@@ -1875,6 +1913,21 @@ textarea:focus {
   text-shadow: 0 0 18px rgba(255, 214, 140, 0.35);
 }
 
+/* 送礼人在 gift.json / URL 参数里写的一句话（没写时整个元素 hidden） */
+.invite__msg {
+  margin: 14px auto 0;
+  max-width: 32ch;
+  font-family: var(--serif-zh);
+  font-size: 13px;
+  font-weight: 300;
+  line-height: 1.9;
+  letter-spacing: 0.08em;
+  color: var(--gold-bright);
+  text-shadow: 0 0 16px rgba(255, 214, 140, 0.25);
+}
+
+.invite__msg[hidden] { display: none; }
+
 .invite__actions {
   display: flex;
   flex-direction: column;
@@ -1900,19 +1953,19 @@ textarea:focus {
   margin-top: 20px;
   color: rgba(248, 240, 221, 0.32);
   font-family: var(--serif-zh);
-  font-size: 8px;
+  font-size: 11.5px;
   letter-spacing: 0.1em;
 }
 
 .invite__foot span {
   color: var(--gold-dim);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .invite__sign {
   margin-top: 22px;
   font-family: var(--serif-zh);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 300;
   letter-spacing: 0.22em;
   text-align: right;
@@ -1998,7 +2051,7 @@ textarea:focus {
 
 .btn__copy small {
   font-family: var(--serif-zh);
-  font-size: 8.5px;
+  font-size: 11.5px;
   font-weight: 300;
   letter-spacing: 0.05em;
   opacity: 0.55;
@@ -2070,7 +2123,7 @@ textarea:focus {
   border: 1px solid var(--line);
   color: var(--ivory-soft);
   font-family: var(--serif-zh);
-  font-size: 9.5px;
+  font-size: 12px;
   letter-spacing: 0.12em;
   background: rgba(255, 255, 255, 0.012);
 }
@@ -2091,7 +2144,7 @@ textarea:focus {
   margin-top: 16px;
   color: var(--ivory-faint);
   font-family: var(--serif-zh);
-  font-size: 8.5px;
+  font-size: 11.5px;
   letter-spacing: 0.08em;
   transition: color 300ms;
 }
@@ -2137,7 +2190,7 @@ textarea:focus {
   list-style: none;
   color: rgba(248, 240, 221, 0.42);
   font-family: var(--serif-zh);
-  font-size: 8.5px;
+  font-size: 11.5px;
   letter-spacing: 0.07em;
 }
 
@@ -2164,7 +2217,7 @@ textarea:focus {
   flex-direction: column;
   gap: 7px;
   color: rgba(248, 240, 221, 0.23);
-  font-size: 8px;
+  font-size: 11.5px;
   font-weight: 300;
   letter-spacing: 0.19em;
   text-align: right;
@@ -2212,7 +2265,7 @@ textarea:focus {
   -webkit-backdrop-filter: blur(20px);
   color: var(--ivory-soft);
   font-family: var(--serif-zh);
-  font-size: 9.5px;
+  font-size: 12px;
   letter-spacing: 0.11em;
   opacity: 0;
   visibility: hidden;
@@ -2250,7 +2303,7 @@ textarea:focus {
   -webkit-backdrop-filter: blur(16px);
   color: var(--ivory-soft);
   font-family: var(--serif-zh);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.16em;
   transition: color 240ms var(--ease-soft), border-color 240ms var(--ease-soft), transform 240ms var(--ease-soft);
 }
@@ -2275,7 +2328,7 @@ textarea:focus {
     right: 14px;
     bottom: 128px;
     padding: 7px 12px 7px 10px;
-    font-size: 9.5px;
+    font-size: 12px;
   }
 }
 
@@ -2296,7 +2349,7 @@ textarea:focus {
   -webkit-backdrop-filter: blur(16px);
   color: var(--ivory-soft);
   font-family: var(--serif-zh);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.16em;
   transition: color 240ms var(--ease-soft), border-color 240ms var(--ease-soft), transform 240ms var(--ease-soft);
 }
@@ -2332,7 +2385,7 @@ textarea:focus {
     right: 14px;
     bottom: 86px;
     padding: 7px 12px 7px 10px;
-    font-size: 9.5px;
+    font-size: 12px;
   }
 }
 
@@ -2353,7 +2406,7 @@ textarea:focus {
   -webkit-backdrop-filter: blur(18px);
   color: var(--ivory-soft);
   font-family: var(--serif-zh);
-  font-size: 9.5px;
+  font-size: 12px;
   letter-spacing: 0.11em;
   opacity: 0;
   visibility: hidden;
@@ -2387,17 +2440,112 @@ textarea:focus {
   }
 }
 
+/* 无 JS 降级页：没有脚本时也把请帖标题与祝福语完整地递到眼前 */
 .noscript {
   position: fixed;
   inset: 0;
   z-index: 999;
   display: grid;
   place-items: center;
-  background: var(--night);
+  padding: 28px 20px;
+  overflow-y: auto;
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 30%, rgba(30, 52, 60, 0.55), transparent 70%),
+    radial-gradient(ellipse 62% 42% at 50% 104%, rgba(140, 86, 38, 0.22), transparent 70%),
+    linear-gradient(180deg, #040a11 0%, #02060b 52%, #040a0c 100%);
   color: var(--ivory);
   font-family: var(--serif-zh);
-  font-size: 16px;
   letter-spacing: 0.08em;
+}
+
+.noscript__card {
+  width: min(520px, 100%);
+  padding: 44px 30px 32px;
+  text-align: center;
+  border: 1px solid rgba(230, 196, 130, 0.26);
+  border-radius: 4px;
+  background: linear-gradient(168deg, rgba(20, 30, 38, 0.95) 0%, rgba(11, 18, 26, 0.97) 46%, rgba(7, 12, 18, 0.98) 100%);
+  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.62), inset 0 0 90px rgba(255, 206, 128, 0.06);
+}
+
+.noscript__star {
+  margin-bottom: 10px;
+  color: var(--gold-bright);
+  font-size: 22px;
+  text-shadow: 0 0 18px rgba(255, 214, 140, 0.45);
+}
+
+.noscript__eyebrow {
+  font-family: var(--serif-en);
+  font-style: italic;
+  font-size: 13px;
+  letter-spacing: 0.26em;
+  color: var(--gold-bright);
+  opacity: 0.85;
+}
+
+.noscript__title {
+  margin-top: 14px;
+  font-family: var(--serif-zh);
+  font-weight: 300;
+  font-size: clamp(26px, 6vw, 36px);
+  line-height: 1.45;
+  letter-spacing: 0.12em;
+  color: var(--ivory);
+}
+
+.noscript__title em {
+  font-style: normal;
+  color: var(--gold-bright);
+}
+
+.noscript__rule {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: min(240px, 72%);
+  margin: 18px auto 0;
+  color: var(--gold);
+  font-size: 11px;
+}
+
+.noscript__rule span {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(230, 196, 130, 0.45));
+}
+
+.noscript__rule span:last-child { transform: scaleX(-1); }
+
+.noscript__lead {
+  margin-top: 16px;
+  font-size: 14px;
+  line-height: 2;
+  letter-spacing: 0.12em;
+  color: var(--ivory-soft);
+}
+
+.noscript__lead b {
+  font-weight: 400;
+  color: var(--gold-bright);
+}
+
+.noscript__note {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  line-height: 1.9;
+  letter-spacing: 0.06em;
+  color: var(--ivory-faint);
+}
+
+.noscript__sign {
+  margin-top: 18px;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  color: rgba(230, 196, 130, 0.72);
 }
 
 /* 请帖入场：卡片自下浮起，内部元素依次浮现 */
@@ -2544,7 +2692,7 @@ textarea:focus {
   }
 
   .kicker {
-    font-size: 7px;
+    font-size: 11px;
     letter-spacing: 0.23em;
   }
 
@@ -2621,7 +2769,7 @@ textarea:focus {
   }
 
   .gesture-item__copy b {
-    font-size: 9px;
+    font-size: 11.5px;
     letter-spacing: 0.08em;
   }
 
@@ -2642,12 +2790,12 @@ textarea:focus {
   }
 
   .camera-panel__head {
-    font-size: 6.5px;
+    font-size: 11px;
     padding-bottom: 6px;
   }
 
   .camera-panel__foot {
-    font-size: 7px;
+    font-size: 11px;
     padding-top: 6px;
   }
 
@@ -2682,11 +2830,11 @@ textarea:focus {
   }
 
   .invite__eyebrow {
-    font-size: 10.5px;
+    font-size: 12px;
     letter-spacing: 0.2em;
   }
 
-  .invite__eyebrow span {
+  .invite__eyebrow > span:not([data-year]) {
     width: 26px;
   }
 
@@ -2736,17 +2884,17 @@ textarea:focus {
   .intro__legend {
     gap: 6px 12px;
     margin-top: 16px;
-    font-size: 8px;
+    font-size: 11.5px;
   }
 
   .invite__foot {
     margin-top: 16px;
-    font-size: 7.5px;
+    font-size: 11px;
   }
 
   .invite__sign {
     margin-top: 16px;
-    font-size: 9px;
+    font-size: 11.5px;
   }
 
   .memory-panel {
@@ -2795,11 +2943,11 @@ textarea:focus {
   }
 
   .photo-viewer__caption p:last-child {
-    font-size: 10px;
+    font-size: 12px;
   }
 
   .photo-viewer__hint {
-    font-size: 8px;
+    font-size: 11.5px;
     letter-spacing: 0.1em;
   }
 
@@ -2833,7 +2981,7 @@ textarea:focus {
 
   .toast {
     bottom: 84px;
-    font-size: 8.5px;
+    font-size: 11.5px;
     padding: 9px 14px;
   }
 }
@@ -2850,7 +2998,7 @@ textarea:focus {
   }
 
   .invite__lead {
-    font-size: 10.5px;
+    font-size: 12px;
   }
 
   .intro__legend {
@@ -2938,14 +3086,52 @@ textarea:focus {
   .gesture-pill__orb::after,
   .invite__seal,
   .photo-viewer__halo,
-  .photo-viewer__orbit {
+  .photo-viewer__orbit,
+  .photo-viewer__sheen,
+  .dedication__name,
+  .live-dot,
+  .video-placeholder__ring,
+  .load-status i,
+  .photo-loading__spin,
+  .trainer__dot,
+  .camera-panel.is-live .scanline {
     animation: none !important;
   }
 
+  .intro,
   .intro *,
-  .photo-viewer * {
+  .photo-viewer,
+  .photo-viewer *,
+  .dedication,
+  .welcome-card,
+  .toast,
+  .photo-loading,
+  .camera-panel,
+  .memory-panel,
+  .gesture-dock,
+  .gesture-pill,
+  .quick-actions * {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+
+  /* 请帖入场（inviteIn / sealIn / introRise）直接呈现终态，不做位移与缩放 */
+  .intro:not(.is-leaving) .invite,
+  .intro:not(.is-leaving) .invite__seal,
+  .intro:not(.is-leaving) .invite__eyebrow,
+  .intro:not(.is-leaving) .invite__to,
+  .intro:not(.is-leaving) .invite__title,
+  .intro:not(.is-leaving) .invite__rule,
+  .intro:not(.is-leaving) .invite__lead,
+  .intro:not(.is-leaving) .invite__actions,
+  .intro:not(.is-leaving) .load-status,
+  .intro:not(.is-leaving) .intro__legend,
+  .intro:not(.is-leaving) .invite__foot,
+  .intro:not(.is-leaving) .invite__sign {
+    animation: none !important;
   }
 }
 
@@ -2980,7 +3166,7 @@ textarea:focus {
 .wish-quote__ornament span:last-child { transform: scaleX(-1); }
 .wish-quote__ornament i {
   color: var(--gold-bright);
-  font-size: 10px;
+  font-size: 12px;
   font-style: normal;
   filter: drop-shadow(0 0 8px rgba(255,214,140,0.6));
 }
@@ -3039,7 +3225,7 @@ textarea:focus {
 .dedication__label {
   color: var(--gold);
   font-family: var(--serif-zh);
-  font-size: 9px;
+  font-size: 11.5px;
   font-weight: 300;
   letter-spacing: 0.3em;
   opacity: 0.82;
@@ -3109,7 +3295,7 @@ textarea:focus {
 .dedication__line span:last-child { transform: scaleX(-1); }
 .dedication__line i {
   color: var(--gold);
-  font-size: 8px;
+  font-size: 11.5px;
   font-style: normal;
   opacity: 0.75;
 }
@@ -3117,7 +3303,7 @@ textarea:focus {
 .dedication__foot {
   color: var(--ivory-faint);
   font-family: var(--serif-en);
-  font-size: 9px;
+  font-size: 11.5px;
   letter-spacing: 0.2em;
   text-transform: uppercase;
 }
@@ -3223,7 +3409,7 @@ textarea:focus {
   display: block;
   margin-bottom: 9px;
   color: var(--ivory-soft);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.14em;
 }
 .dedication-editor textarea {
@@ -3252,7 +3438,7 @@ textarea:focus {
   gap: 10px;
   margin-top: 8px;
   color: var(--ivory-faint);
-  font-size: 9px;
+  font-size: 11.5px;
   letter-spacing: 0.02em;
 }
 .dedication-editor__meta span:last-child { white-space: nowrap; color: var(--gold); }
@@ -3262,7 +3448,7 @@ textarea:focus {
   display: block;
   margin-bottom: 10px;
   color: var(--gold);
-  font-size: 8px;
+  font-size: 11.5px;
   letter-spacing: 0.28em;
   text-transform: uppercase;
 }
@@ -3370,7 +3556,7 @@ textarea:focus {
   color: var(--ivory);
 }
 .trainer__title small {
-  font-size: 9px;
+  font-size: 11.5px;
   letter-spacing: 0.16em;
   color: var(--gold-dim);
 }
@@ -3410,9 +3596,9 @@ textarea:focus {
   background: rgba(3, 11, 8, 0.55);
 }
 .trainer__live-top { display: flex; align-items: center; justify-content: space-between; }
-.trainer__live-label { font-size: 10px; letter-spacing: 0.12em; color: var(--gold-dim); }
+.trainer__live-label { font-size: 12px; letter-spacing: 0.12em; color: var(--gold-dim); }
 .trainer__engine {
-  font-size: 9px; letter-spacing: 0.08em;
+  font-size: 11.5px; letter-spacing: 0.08em;
   padding: 2px 7px; border-radius: 999px;
   color: var(--gold-bright);
   background: rgba(217, 179, 112, 0.12);
@@ -3423,10 +3609,10 @@ textarea:focus {
 .trainer__pred-conf { font-size: 15px; color: var(--gold-bright); font-variant-numeric: tabular-nums; }
 .trainer__bars { display: flex; flex-direction: column; gap: 4px; }
 .trainer__bar-row { display: flex; align-items: center; gap: 7px; }
-.trainer__bar-name { width: 24px; font-size: 10px; color: var(--ivory-soft); text-align: right; flex: 0 0 auto; }
+.trainer__bar-name { width: 24px; font-size: 12px; color: var(--ivory-soft); text-align: right; flex: 0 0 auto; }
 .trainer__bar-track { flex: 1; height: 5px; border-radius: 3px; background: rgba(255, 229, 179, 0.08); overflow: hidden; }
 .trainer__bar-track i { display: block; height: 100%; width: 0; border-radius: 3px; transition: width 45ms linear; opacity: 0.9; }
-.trainer__bar-val { width: 24px; font-size: 9px; color: var(--ivory-faint); font-variant-numeric: tabular-nums; }
+.trainer__bar-val { width: 24px; font-size: 11.5px; color: var(--ivory-faint); font-variant-numeric: tabular-nums; }
 
 .trainer__section-title {
   display: flex; align-items: baseline; justify-content: space-between;
@@ -3434,7 +3620,7 @@ textarea:focus {
 }
 .trainer__section-title > span:first-child { font-size: 11px; color: var(--ivory-soft); }
 .trainer__section-title b { color: var(--gold-bright); font-weight: 500; }
-.trainer__hint { font-size: 9px; color: var(--ivory-faint); }
+.trainer__hint { font-size: 11.5px; color: var(--ivory-faint); }
 .trainer__classes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
 .trainer__class {
   display: flex; align-items: center; gap: 6px;
@@ -3452,12 +3638,12 @@ textarea:focus {
   width: 17px; height: 17px; flex: 0 0 auto;
   display: grid; place-items: center;
   border-radius: 5px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--c);
   border: 1px solid var(--c);
 }
 .trainer__class-name { flex: 1; font-size: 11px; color: var(--ivory); }
-.trainer__class-count { font-size: 10px; color: var(--ivory-faint); font-variant-numeric: tabular-nums; }
+.trainer__class-count { font-size: 12px; color: var(--ivory-faint); font-variant-numeric: tabular-nums; }
 
 .trainer__tools { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
 .trainer__btn {
@@ -3473,9 +3659,9 @@ textarea:focus {
 .trainer__btn:disabled { opacity: 0.5; cursor: default; }
 .trainer__btn--primary { color: var(--gold-bright); border-color: var(--gold-dim); }
 .trainer__btn.is-on { background: rgba(217, 179, 112, 0.18); border-color: var(--gold); color: var(--gold-bright); }
-.trainer__btn--ghost { font-size: 10px; padding: 7px 6px; }
+.trainer__btn--ghost { font-size: 12px; padding: 7px 6px; }
 .trainer__btn--danger:hover { color: #ff9b9b; border-color: rgba(255, 155, 155, 0.5); background: rgba(255, 155, 155, 0.08); }
-.trainer__switch { flex: 1; display: flex; align-items: center; gap: 7px; font-size: 10px; color: var(--ivory-soft); cursor: pointer; }
+.trainer__switch { flex: 1; display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ivory-soft); cursor: pointer; }
 .trainer__switch input { display: none; }
 .trainer__switch span {
   width: 30px; height: 17px; flex: 0 0 auto;
@@ -3494,12 +3680,12 @@ textarea:focus {
   padding: 6px 8px; border-radius: 7px;
   border: 1px solid var(--line-strong);
   background: rgba(3, 11, 8, 0.8);
-  color: var(--ivory-soft); font-size: 10px; outline: none;
+  color: var(--ivory-soft); font-size: 12px; outline: none;
 }
 .trainer__status {
   margin-top: 11px; padding-top: 10px;
   border-top: 1px solid var(--line);
-  font-size: 10px; line-height: 1.5; color: var(--gold-dim);
+  font-size: 12px; line-height: 1.5; color: var(--gold-dim);
   min-height: 15px;
 }
 
@@ -3527,6 +3713,7 @@ textarea:focus {
 #experience.is-cinema .gesture-pill,
 #experience.is-cinema .move-hint,
 #experience.is-cinema .gesture-dock,
+#experience.is-cinema .quick-actions,
 #experience.is-cinema .camera-panel,
 #experience.is-cinema .trainer,
 #experience.is-cinema .toast,
@@ -3553,7 +3740,7 @@ textarea:focus {
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   color: var(--ivory-faint);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.12em;
   opacity: 0;
   pointer-events: none;
@@ -3571,7 +3758,6 @@ textarea:focus {
   opacity: 1;
   color: var(--gold-bright);
   border-color: var(--gold-dim);
-  outline: none;
 }
 
 @media (max-width: 720px) {
@@ -3600,7 +3786,7 @@ textarea:focus {
   transform: translateY(16px) scale(0.97);
   transition: opacity 600ms var(--ease-out), transform 600ms var(--ease-out), visibility 600ms;
 }
-.is-live .welcome-card.is-visible {
+.welcome-card.is-visible {
   opacity: 1;
   visibility: visible;
   transform: none;
@@ -3620,7 +3806,7 @@ textarea:focus {
 .welcome-card__close:hover { color: var(--gold-bright); background: rgba(255,224,160,0.08); }
 .welcome-card__eyebrow {
   color: var(--gold);
-  font-size: 9px;
+  font-size: 11.5px;
   letter-spacing: 0.16em;
 }
 .welcome-card h2 {
@@ -3647,7 +3833,7 @@ textarea:focus {
   background: rgba(255, 228, 174, 0.03);
 }
 .welcome-card__item b { color: var(--gold-bright); font-size: 12px; font-weight: 500; }
-.welcome-card__item span { color: var(--ivory-faint); font-size: 10px; letter-spacing: 0.05em; }
+.welcome-card__item span { color: var(--ivory-faint); font-size: 12px; letter-spacing: 0.05em; }
 .welcome-card__tip {
   display: flex;
   gap: 10px;
@@ -3658,12 +3844,12 @@ textarea:focus {
   background: rgba(255, 224, 160, 0.06);
 }
 .welcome-card__tip-icon { color: var(--gold-bright); font-size: 16px; line-height: 1.2; }
-.welcome-card__tip div { color: var(--ivory-soft); font-family: var(--serif-zh); font-size: 10px; line-height: 1.75; letter-spacing: 0.04em; }
+.welcome-card__tip div { color: var(--ivory-soft); font-family: var(--serif-zh); font-size: 12px; line-height: 1.75; letter-spacing: 0.04em; }
 .welcome-card__tip b { color: var(--gold-bright); font-weight: 400; }
 .welcome-card__foot {
   margin-top: 12px;
   color: var(--ivory-faint);
-  font-size: 9px;
+  font-size: 11.5px;
   letter-spacing: 0.04em;
   line-height: 1.6;
 }
@@ -3689,5 +3875,416 @@ textarea:focus {
 @media (max-width: 720px) {
   .gesture-item__fx { display: none; }
   .gesture-item { padding: 6px 2px 7px; }
-  .gesture-item__copy b { font-size: 8px; letter-spacing: 0.01em; white-space: nowrap; }
+  .gesture-item__copy b { font-size: 11.5px; letter-spacing: 0.01em; white-space: nowrap; }
+}
+
+/* ============================================================
+   快捷操作 / 空状态 / 触控热区 / 响应式收口
+   ============================================================ */
+
+/* ---------- 快捷操作：右下角常驻（无摄像头也能许愿、放烟花、收下祝福） ----------
+   请帖 #intro 的 z-index 为 100，开场期间会自然盖住它；相册面板（70）与大图查看器（110）同理。 */
+.quick-actions {
+  position: absolute;
+  right: max(28px, env(safe-area-inset-right));
+  bottom: max(28px, env(safe-area-inset-bottom));
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 112px;
+  transition: opacity 300ms var(--ease-soft), visibility 300ms;
+}
+
+.qa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: rgba(5, 15, 11, 0.62);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 239, 201, 0.05);
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  color: var(--ivory);
+  font-family: var(--serif-zh);
+  font-size: 12.5px;
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  white-space: nowrap;
+  transition: color 240ms var(--ease-soft), border-color 240ms var(--ease-soft), background 240ms var(--ease-soft), transform 240ms var(--ease-soft), box-shadow 240ms var(--ease-soft);
+}
+
+.qa-btn:hover {
+  color: var(--gold-bright);
+  border-color: var(--gold-dim);
+  background: rgba(255, 224, 160, 0.08);
+  transform: translateY(-1px);
+}
+
+.qa-btn:active { transform: scale(0.96); }
+
+.qa-btn--primary {
+  border-color: rgba(255, 224, 160, 0.55);
+  background: linear-gradient(112deg, #f7e9c9 0%, #e3c589 42%, #b88848 100%);
+  color: #1e1607;
+  font-weight: 500;
+  box-shadow: 0 14px 38px rgba(160, 113, 48, 0.26), 0 1px 0 rgba(255, 249, 230, 0.6) inset;
+}
+
+.qa-btn--primary:hover {
+  color: #1e1607;
+  border-color: rgba(255, 236, 200, 0.85);
+  background: linear-gradient(112deg, #fdf2d8 0%, #ecd096 42%, #c3924f 100%);
+  box-shadow: 0 18px 44px rgba(182, 133, 62, 0.32), 0 1px 0 rgba(255, 249, 230, 0.7) inset;
+}
+
+/* ---------- 右侧控制列：快捷操作在最下，配色 / 演出叠在它上方，避开底部居中的手势栏 ---------- */
+.theme-btn {
+  right: max(28px, env(safe-area-inset-right));
+  bottom: calc(max(28px, env(safe-area-inset-bottom)) + 152px);
+}
+
+.show-btn {
+  right: max(28px, env(safe-area-inset-right));
+  bottom: calc(max(28px, env(safe-area-inset-bottom)) + 196px);
+}
+
+/* 摄像头小窗挪到左下角，给右下角的快捷操作让位；底部留 100px 避开手势栏 */
+.camera-panel {
+  left: max(28px, env(safe-area-inset-left));
+  right: auto;
+  bottom: max(100px, calc(env(safe-area-inset-bottom) + 96px));
+}
+
+/* 首次引导卡放在快捷操作左侧，不再压住右下的按钮 */
+.welcome-card {
+  right: 170px;
+  bottom: 100px;
+}
+
+.photo-viewer__close {
+  width: 40px;
+  height: 40px;
+}
+
+/* 编辑器里的输入框：全局 :focus-visible 会被后面的 outline: none 盖掉，这里补回来 */
+.dedication-editor textarea:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 3px;
+}
+
+/* ---------- 空状态：相册里还没有照片时的占位（由 app.js 切换 hidden） ---------- */
+.gallery-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 22px 14px;
+  border: 1px dashed rgba(255, 226, 169, 0.2);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.012);
+  text-align: center;
+}
+
+.gallery-empty[hidden] { display: none !important; }
+
+.gallery-empty__star {
+  color: var(--gold);
+  font-size: 15px;
+  opacity: 0.8;
+}
+
+.gallery-empty p {
+  font-family: var(--serif-zh);
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  color: var(--ivory-soft);
+}
+
+.gallery-empty small {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--ivory-faint);
+}
+
+/* ---------- 触控热区：小图标按钮视觉尺寸不变，点击范围扩到 ≥40×40 ---------- */
+/* 绝对定位的那几个本身就是 ::after 的定位参照，这里只给静态定位的补上 relative */
+.camera-panel__head button,
+.round-close,
+.photo-viewer__edit,
+.trainer__mini {
+  position: relative;
+}
+
+.camera-panel__head button::after,
+.memory-card__remove::after,
+.photo-viewer__edit::after,
+.dedication__edit::after,
+.welcome-card__close::after,
+.trainer__mini::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+}
+
+.camera-panel__head button::after,
+.memory-card__remove::after { inset: -11px; }
+.round-close::after { inset: -5px; }
+.dedication__edit::after { inset: -7px; }
+.welcome-card__close::after { inset: -8px; }
+
+/* ---------- 中等宽度（≤1180px）：快捷操作抬到手势栏上方 ---------- */
+@media (max-width: 1180px) {
+  .quick-actions {
+    right: 20px;
+    bottom: 100px;
+  }
+
+  .theme-btn {
+    right: 20px;
+    bottom: 250px;
+  }
+
+  .show-btn {
+    right: 20px;
+    bottom: 294px;
+  }
+
+  .camera-panel {
+    left: 20px;
+    bottom: 100px;
+  }
+
+  .welcome-card {
+    right: 152px;
+    bottom: 100px;
+  }
+}
+
+/* ---------- 平板（≤960px）：8 项手势栏收紧成「图标在上、四字标题在下」的紧凑一排 ---------- */
+@media (max-width: 960px) {
+  .gesture-dock {
+    width: calc(100% - 32px);
+    max-width: 640px;
+    padding: 5px;
+    border-radius: 16px;
+  }
+
+  .gesture-item {
+    flex: 1;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    padding: 7px 2px 8px;
+    border-radius: 11px;
+    text-align: center;
+  }
+
+  .gesture-item::after { left: 21%; right: 21%; }
+
+  .gesture-item__icon {
+    width: 22px;
+    height: 22px;
+    flex-basis: 22px;
+  }
+
+  .gesture-item__icon svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .gesture-item__copy {
+    align-items: center;
+    gap: 0;
+  }
+
+  .gesture-item__copy b {
+    font-size: 11.5px;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  .gesture-item__fx { display: none; }
+}
+
+/* ---------- 手机（≤720px） ---------- */
+@media (max-width: 720px) {
+  /* 顶栏改为两行：品牌在上、操作在下，避免窄屏时和右侧按钮挤成一团 */
+  .topbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: max(16px, env(safe-area-inset-top)) 14px 0;
+  }
+
+  .masthead {
+    align-items: center;
+    gap: 9px;
+  }
+
+  .top-actions {
+    align-self: flex-start;
+    height: 48px;
+    padding: 4px;
+    gap: 0;
+  }
+
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .icon-btn--wide {
+    width: 40px;
+    padding: 0;
+  }
+
+  .icon-btn--wide span { display: none; }
+
+  .kicker {
+    font-size: 11px;
+    letter-spacing: 0.14em;
+  }
+
+  #dedication {
+    left: 14px;
+    top: 132px;
+  }
+
+  .gesture-dock {
+    bottom: max(14px, env(safe-area-inset-bottom));
+    width: calc(100% - 24px);
+    max-width: 460px;
+    padding: 5px;
+  }
+
+  .gesture-item {
+    padding: 6px 2px 7px;
+    gap: 2px;
+  }
+
+  .gesture-item__copy b {
+    font-size: 11.5px;
+    letter-spacing: 0;
+  }
+
+  .quick-actions {
+    right: 12px;
+    bottom: 82px;
+    width: 100px;
+    gap: 6px;
+  }
+
+  .qa-btn {
+    min-height: 42px;
+    padding: 0 8px;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-indent: 0.08em;
+  }
+
+  .camera-panel {
+    left: 12px;
+    right: auto;
+    bottom: 82px;
+  }
+
+  .theme-btn {
+    left: 12px;
+    right: auto;
+    bottom: 228px;
+    min-height: 40px;
+    padding: 8px 14px 8px 11px;
+    font-size: 12px;
+  }
+
+  .show-btn {
+    left: 12px;
+    right: auto;
+    bottom: 274px;
+    min-height: 40px;
+    padding: 8px 14px 8px 12px;
+    font-size: 12px;
+  }
+
+  .welcome-card {
+    left: 12px;
+    right: 12px;
+    bottom: 150px;
+    width: auto;
+    max-height: calc(100vh - 260px);
+    overflow-y: auto;
+  }
+
+  .toast {
+    top: 200px;
+    bottom: auto;
+    font-size: 12px;
+    padding: 10px 16px;
+  }
+
+  .photo-loading {
+    top: 250px;
+    bottom: auto;
+    font-size: 12px;
+  }
+
+  .round-close {
+    width: 40px;
+    height: 40px;
+    flex-basis: 40px;
+  }
+
+  /* 触屏没有 hover，删除按钮常驻显示并放大到 40px 热区 */
+  .memory-card__remove {
+    width: 26px;
+    height: 26px;
+    opacity: 0.9;
+    transform: none;
+  }
+
+  .memory-card__remove::after { inset: -7px; }
+
+  .photo-viewer__close {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* ---------- 窄屏手机（≤420px）：手势栏改成 4×2 网格，四字标题不再挤成一团 ---------- */
+@media (max-width: 420px) {
+  .gesture-dock {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    padding: 5px;
+  }
+
+  .gesture-item { padding: 6px 2px 7px; }
+
+  .quick-actions { bottom: 144px; }
+
+  .camera-panel {
+    left: 12px;
+    bottom: 144px;
+    width: 136px;
+  }
+
+  .theme-btn { bottom: 290px; }
+  .show-btn { bottom: 336px; }
+
+  .welcome-card {
+    bottom: 200px;
+    max-height: calc(100vh - 310px);
+  }
+
+  .toast { top: 196px; }
+  .photo-loading { top: 246px; }
+
+  .intro__legend { display: none; }
 }

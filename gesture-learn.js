@@ -16,12 +16,15 @@ import { gesture, bus } from "./store.js";
 
 /* --------------------- 类别定义 --------------------- */
 export const CLASSES = [
-  { key: "none",  name: "无 / 其他", short: "无",   color: "#8b8b8b" },
-  { key: "fist",  name: "握拳",       short: "拳",   color: "#a83345" },
-  { key: "open",  name: "张开",       short: "张",   color: "#d9b370" },
-  { key: "pinch", name: "捏合",       short: "捏",   color: "#7ec8a0" },
-  { key: "point", name: "食指",       short: "指",   color: "#8fb8e8" },
-  { key: "ok",    name: "OK",         short: "OK",   color: "#f0cf7a" },
+  { key: "none",     name: "无 / 其他", short: "无",   color: "#8b8b8b" },
+  { key: "fist",     name: "握拳",       short: "拳",   color: "#a83345" },
+  { key: "open",     name: "张开",       short: "张",   color: "#d9b370" },
+  { key: "pinch",    name: "捏合",       short: "捏",   color: "#7ec8a0" },
+  { key: "point",    name: "食指",       short: "指",   color: "#8fb8e8" },
+  { key: "ok",       name: "OK",         short: "OK",   color: "#f0cf7a" },
+  { key: "victory",  name: "比耶",       short: "耶",   color: "#f29bb0" },
+  { key: "thumbsup", name: "点赞",       short: "赞",   color: "#f0a35e" },
+  { key: "wave",     name: "挥手",       short: "挥",   color: "#9fd8f0" },
 ];
 const CLASS_KEYS = CLASSES.map(c => c.key);
 const KEY_INDEX = Object.fromEntries(CLASS_KEYS.map((k, i) => [k, i]));
@@ -317,7 +320,20 @@ function saveCfg() { try { localStorage.setItem(LS_CFG, JSON.stringify(config));
 
 let lastPrediction = null;
 let lastFeatures = null;
-let mlOkPrev = false;      // ML 侧 OK 边沿检测（接管模式下触发文案）
+// ML 侧各类别的边沿检测（接管模式下由 ML 统一触发脉冲，规则层不再重复触发）
+let mlOkPrev = false;
+let mlVictoryPrev = false, mlThumbsUpPrev = false, mlWavePrev = false;
+let mlVictoryCool = 0, mlThumbsUpCool = 0, mlWaveCool = 0;
+const ML_VICTORY_COOL_MS = 2800;
+const ML_THUMBS_COOL_MS = 8000;
+const ML_WAVE_COOL_MS = 6000;
+
+function resetMlEdges() {
+  mlOkPrev = false;
+  mlVictoryPrev = false;
+  mlThumbsUpPrev = false;
+  mlWavePrev = false;
+}
 
 // —— 切换手势时的「接管保持」：低置信度过渡帧不立刻退回规则层 ——
 let takeoverHold = "";     // 最近一次稳定接管的类别
@@ -329,8 +345,8 @@ const TAKEOVER_HOLD_MS = 260; // 过渡帧保持时长：这段时间内即使�
 export function recognize(landmarks) {
   lastFeatures = extractFeatures(landmarks);
   if (!lastFeatures) {
-    lastPrediction = null; gesture.mlLabel = ""; gesture.mlConfidence = 0;
-    mlOkPrev = false;
+    lastPrediction = null; gesture.mlLabel = ""; gesture.mlConfidence = 0; gesture.mlPrediction = null;
+    resetMlEdges();
     return null;
   }
   const pred = config.engine === "nn" && nn ? predictNN(lastFeatures) : predictKNN(lastFeatures);
@@ -345,7 +361,8 @@ export function recognize(landmarks) {
 export function resetRecognition() {
   lastPrediction = null;
   lastFeatures = null;
-  mlOkPrev = false;
+  resetMlEdges();
+  mlVictoryCool = 0; mlThumbsUpCool = 0; mlWaveCool = 0;
   takeoverHold = "";
   takeoverHoldAt = 0;
   gesture.mlLabel = "";
@@ -371,10 +388,10 @@ export function applyTakeover() {
   // 注意：纯预览模式只收起面板，不暂停接管——否则树会退回规则判定，「效果」就不对了
   if (!config.takeover) {
     takeoverHold = "";
-    mlOkPrev = false;
+    resetMlEdges();
     return;
   }
-  if (!lastPrediction) { mlOkPrev = false; return; }
+  if (!lastPrediction) { resetMlEdges(); return; }
 
   const t = performance.now();
   const conf = lastPrediction.confidence;
@@ -391,22 +408,53 @@ export function applyTakeover() {
   } else {
     // 长时间低置信度：交还规则层
     takeoverHold = "";
-    mlOkPrev = false;
+    resetMlEdges();
     return;
   }
 
+  const okNow = L === "ok";
+  const victoryNow = L === "victory";
+  const thumbsNow = L === "thumbsup";
+  const waveNow = L === "wave";
+
+  // 所有离散姿态都由 ML 显式写回，避免规则层的旧判定残留
   gesture.pinch = L === "pinch";
   gesture.point = L === "point";
-  gesture.ok = L === "ok";
+  gesture.ok = okNow;
+  gesture.victory = victoryNow;
+  gesture.thumbsUp = thumbsNow;
   // 握拳 / 张开 → 覆盖 openness，驱动聚合 / 散开
   if (L === "fist") gesture.openness = 0.12;
   else if (L === "open") gesture.openness = 0.92;
-  gesture.mode = gesture.ok ? "ok" : gesture.point ? "point"
-    : gesture.pinch ? "pinch" : L === "fist" ? "fist" : L === "open" ? "open" : gesture.mode;
-  // ML 识别到 OK 的上升沿 → 递增 okPulse，复用现有文案触发链
-  const mlOkNow = L === "ok";
-  if (mlOkNow && !mlOkPrev) gesture.okPulse++;
-  mlOkPrev = mlOkNow;
+
+  // 各类别上升沿 → 递增对应脉冲，复用现有触发链（规则层在接管期间已抑制，不会双触发）
+  if (okNow && !mlOkPrev) gesture.okPulse++;
+  if (victoryNow && !mlVictoryPrev && t > mlVictoryCool) {
+    gesture.victoryPulse++;
+    mlVictoryCool = t + ML_VICTORY_COOL_MS;
+  }
+  if (thumbsNow && !mlThumbsUpPrev && t > mlThumbsUpCool) {
+    gesture.thumbsUpPulse++;
+    mlThumbsUpCool = t + ML_THUMBS_COOL_MS;
+  }
+  if (waveNow && !mlWavePrev && t > mlWaveCool) {
+    gesture.wavePulse++;
+    mlWaveCool = t + ML_WAVE_COOL_MS;
+  }
+  mlOkPrev = okNow;
+  mlVictoryPrev = victoryNow;
+  mlThumbsUpPrev = thumbsNow;
+  mlWavePrev = waveNow;
+
+  gesture.mode = okNow ? "ok"
+    : victoryNow ? "victory"
+    : thumbsNow ? "thumbsup"
+    : waveNow ? "wave"
+    : gesture.point ? "point"
+    : gesture.pinch ? "pinch"
+    : L === "fist" ? "fist"
+    : L === "open" ? "open"
+    : gesture.mode;
 }
 
 /* ============================================================
@@ -477,7 +525,7 @@ export function initTrainer() {
         <button class="trainer__btn" id="trainer-reset" title="快捷键 R">↺ 重置识别</button>
         <button class="trainer__btn" id="trainer-preview" title="快捷键 P">◉ 纯预览</button>
       </div>
-      <div class="trainer__status" id="trainer-status">按数字键 1–6 快速采集当前姿势</div>
+      <div class="trainer__status" id="trainer-status">按数字键 1–${CLASSES.length} 快速采集当前姿势</div>
       <input type="file" id="trainer-file" accept="application/json,.json" hidden>
     </div>`;
   (document.getElementById("experience") || document.body).appendChild(wrap);
@@ -599,11 +647,11 @@ export function initTrainer() {
     setStatus(on ? "净屏观赏：所有提示已隐藏，树仍随手而动" : "已退出净屏观赏");
   });
 
-  // 数字键 1-6 采集；按住 Shift+数字切换连续采集类别
+  // 数字键 1–9 采集（对应 CLASSES 顺序）；按住 Shift+数字切换连续采集类别
   window.addEventListener("keydown", (e) => {
     if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
     if (config.previewMode) return;  // 纯预览模式：不抢数字键，避免误采集
-    // 面板没打开时数字键不该有任何副作用 —— 否则随手按个 1~6 就会往记忆库里
+    // 面板没打开时数字键不该有任何副作用 —— 否则随手按个 1~9 就会往记忆库里
     // 塞一条看不见的样本，把模型悄悄污染掉。README 里的流程也是「先开训练师」。
     if (!config.showPanel) return;
     const n = parseInt(e.key, 10);
@@ -678,7 +726,7 @@ export function updateTrainer(nowT) {
   }
   // 低置信度时给出引导（不覆盖用户刚点的采集提示，1.2s 后再说）
   if (!config.continuous && pred.confidence < 0.62 && nowT - lastStatusAt > 1200) {
-    setStatus("拿不准？摆好姿势按对应数字键 1–6 教它一次");
+    setStatus(`拿不准？摆好姿势按对应数字键 1–${CLASSES.length} 教它一次`);
     lastStatusAt = nowT;
   }
 }

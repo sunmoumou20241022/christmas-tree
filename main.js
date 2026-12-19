@@ -26,6 +26,8 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 /* ---- 性能打点：仅 ?perf=1 时记录，平时完全不执行 ---- */
 const PERF_ON = typeof location !== "undefined" && /[?&]perf=1\b/.test(location.search);
+/* ---- 无障碍：系统要求减少动态效果时，关闭待机漂移 / 风摆 / 加速揭示 ---- */
+const REDUCED_MOTION = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 function perfMark(name, t0) {
   if (!PERF_ON) return;
   const now = performance.now();
@@ -361,11 +363,50 @@ function buildEnvironment() {
   spot(-20, 8, 14, 6, 0xbfe0ff, 1.6);
   spot(18, 4, 12, 5, 0xffb070, 1.8);
   spot(0, -12, 10, 8, 0x2a1a0e, 0.6);
+  // 地平线暖带：一圈低角度灯板，让金属球侧面有连续的暖反射而不是孤立光斑
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.4;
+    spot(Math.cos(a) * 27, 2 + (i % 3), Math.sin(a) * 27, 4.4, i % 2 ? 0xffb878 : 0xffd9a8, 1.15);
+  }
+  // 高空冷光：给挂饰顶部一层月色轮廓
+  spot(-6, 34, -8, 9, 0x9fc4ff, 1.5);
+  spot(12, 30, 14, 6, 0x7fa8e0, 1.1);
 
   const rt = pmrem.fromScene(envScene, 0.03);
   scene.environment = rt.texture;
   pmrem.dispose();
   g.dispose();
+}
+
+/* ------------------------------------------------------------
+   真实光源：环境贴图只解决「反射什么」，不解决「从哪边被照亮」。
+   挂饰、礼物盒、树干都是 PBR 材质，只靠树顶一盏点光会显得平；
+   这里补三盏方向/半球光 —— 冷月光做轮廓、暖侧光做体积、半球光托底。
+   （雪地与雪人是烘焙顶点色 + 自定义着色器，不吃实时阴影，所以不开阴影贴图：
+     没有受影面，开阴影只会白多一趟阴影渲染。）
+   ------------------------------------------------------------ */
+let hemiLight = null, moonLight = null, warmLight = null;
+function buildLights() {
+  hemiLight = new THREE.HemisphereLight(0x33485f, 0x0d1c28, 0.42);
+  scene.add(hemiLight);
+  moonLight = new THREE.DirectionalLight(0xfff0d2, 1.15);
+  moonLight.position.set(-15, 23, 9);
+  moonLight.target.position.set(0, 4, 0);
+  scene.add(moonLight, moonLight.target);
+  warmLight = new THREE.DirectionalLight(0xff9a4a, 0.5);
+  warmLight.position.set(13, 2.5, 15);
+  warmLight.target.position.set(0, 3.5, 0);
+  scene.add(warmLight, warmLight.target);
+  paintLights(theme());
+}
+function paintLights(T) {
+  if (!T || !T.sky) return;
+  if (hemiLight) {
+    hemiLight.color.setHex(T.sky.haze);
+    hemiLight.groundColor.setHex(T.sky.ground);
+  }
+  if (moonLight) moonLight.color.setHex(T.sky.moon);
+  if (warmLight) warmLight.color.setHex(T.sky.glow);
 }
 
 /* ------------------------------------------------------------
@@ -776,10 +817,13 @@ function buildOrnaments() {
 const _ornDummy = new THREE.Object3D();
 /**
  * 挂饰与粒子用同一套「双坐标」：树位 ↔ 散开位按 spreadCur 插值。
- * 只在进度真正变化时重算矩阵，静止时不花时间。
+ * 静止时也保留一层极轻的风摆（按高度分相位，越高摆得越明显，散开时渐弱）；
+ * 低档位与 reduced-motion 下不摆，退回「只在进度变化时重算」。
  */
-function updateOrnaments(k) {
-  if (!ornaments || Math.abs(k - ornaments.lastK) < 0.0005) return;
+function updateOrnaments(k, time = 0) {
+  if (!ornaments) return;
+  const swayOn = !REDUCED_MOTION && time > 0 && quality.tier < 2;
+  if (!swayOn && Math.abs(k - ornaments.lastK) < 0.0005) return;
   ornaments.lastK = k;
   const dirty = new Set();
   const tArr = ornaments.threadAttr ? ornaments.threadAttr.array : null;
@@ -789,6 +833,12 @@ function updateOrnaments(k) {
     const ki = d.off ? clamp(k + d.off * sinK, 0, 1) : k;
     _ornDummy.position.lerpVectors(d.tree, d.scatter, ki);
     _ornDummy.rotation.copy(d.rot);
+    if (swayOn) {
+      const ph = d.i * 0.73 + d.h * 5.1;
+      const w = (1 - ki) * (0.35 + d.h * 0.8);
+      _ornDummy.rotation.z += Math.sin(time * 1.15 + ph) * 0.045 * w;
+      _ornDummy.rotation.x += Math.cos(time * 0.87 + ph * 1.31) * 0.03 * w;
+    }
     _ornDummy.scale.copy(d.scale);
     _ornDummy.updateMatrix();
     for (const m of d.meshes) { m.mesh.setMatrixAt(m.i, _ornDummy.matrix); dirty.add(m.mesh); }
@@ -1652,13 +1702,46 @@ const quality = {
   auto: true,          // 是否还在由看门狗自动降档
   get name() { return QUALITY_TIERS[this.tier].name; },
 };
+
+/**
+ * 像素预算：DPR 不再无脑跟到 2，而是同时受总像素数约束。
+ * 高分屏按 DPR 2 全量渲染是 500 万像素以上，柔光粒子 + 多趟 bloom + 后处理
+ * 直接压垮填充率；这里把绘制缓冲钳在约 260 万像素（1080p 量级），
+ * 视觉上几乎无差，GPU 像素工作量却能降一半以上。
+ */
+const PIXEL_BUDGET = 2.6e6;
+function budgetDpr(t) {
+  const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+  const cap = Math.sqrt(PIXEL_BUDGET / (w * h));
+  return Math.max(0.7, Math.min(window.devicePixelRatio || 1, t.dpr, cap));
+}
+
+/** 把 quality.dpr 同步到渲染器与所有按 DPR 缩放的 uniform（点精灵尺寸等） */
+function applyDpr() {
+  if (renderer) renderer.setPixelRatio(quality.dpr);
+  if (treeUniforms) treeUniforms.uDpr.value = quality.dpr;
+  if (snowUniforms) snowUniforms.uDpr.value = quality.dpr;
+  if (starUniforms) starUniforms.uDpr.value = quality.dpr;
+  if (glintUniforms) glintUniforms.uDpr.value = quality.dpr;
+  if (yard && yard.fairyUniforms) yard.fairyUniforms.uDpr.value = quality.dpr;
+  try {
+    if (santa && santa.trail && santa.trail.material) santa.trail.material.size = 1.3 * quality.dpr;
+  } catch (e) { /* 雪橇尚未构建时忽略 */ }
+}
+
 {
   const pinned = pinnedTier();
   quality.tier = pinned ?? pickInitialTier();
   quality.auto = pinned === null;
   const t = QUALITY_TIERS[quality.tier];
   quality.particles = t.particles;
-  quality.dpr = Math.min(window.devicePixelRatio || 1, t.dpr);
+  quality.dpr = budgetDpr(t);
+}
+
+/** 场景线性目标的 MSAA 采样数：高档 4×、中档 2×、低档关（WebGL2 才支持） */
+function msaaSamples() {
+  if (!renderer || !renderer.capabilities.isWebGL2) return 0;
+  return quality.tier === 0 ? 4 : quality.tier === 1 ? 2 : 0;
 }
 
 /** 降一档；已是最低档则返回 false。 */
@@ -1667,14 +1750,16 @@ function stepDownQuality() {
   quality.tier++;
   const t = QUALITY_TIERS[quality.tier];
   quality.particles = t.particles;
-  quality.dpr = Math.min(window.devicePixelRatio || 1, t.dpr);
-  if (renderer) renderer.setPixelRatio(quality.dpr);
+  quality.dpr = budgetDpr(t);
+  applyDpr();
   if (treePoints) treePoints.geometry.setDrawRange(0, quality.particles);
-  if (treeUniforms) treeUniforms.uDpr.value = quality.dpr;
-  if (snowUniforms) snowUniforms.uDpr.value = quality.dpr;
-  if (starUniforms) starUniforms.uDpr.value = quality.dpr;
-  if (glintUniforms) glintUniforms.uDpr.value = quality.dpr;
-  if (yard && yard.fairyUniforms) yard.fairyUniforms.uDpr.value = quality.dpr;
+  // MSAA 采样数是渲染目标创建期属性：改完要 dispose 让下一帧按新采样数重建
+  if (sceneRT) {
+    try {
+      const s = msaaSamples();
+      if (sceneRT.samples !== s) { sceneRT.samples = s; sceneRT.dispose(); }
+    } catch (e) { /* 忽略：最坏情况保持原采样数 */ }
+  }
   return true;
 }
 
@@ -1712,6 +1797,8 @@ const VERT = `
   uniform float uDpr;
   uniform float uFade;
   uniform float uEnergy;
+  uniform vec3 uPtr;
+  uniform float uPtrAmt;
   varying vec3 vColor;
   varying float vAlpha;
   void main() {
@@ -1721,6 +1808,12 @@ const VERT = `
     pos.x += sin(uTime * 0.7 + aPhase) * w;
     pos.y += cos(uTime * 0.55 + aPhase) * w;
     pos.z += sin(uTime * 0.65 + aPhase * 1.4) * w;
+    // 手势吸引子：附近粒子朝指尖/掌心轻轻聚拢，形成一团跟着手走的光涡
+    if (uPtrAmt > 0.001) {
+      vec3 dp = uPtr - pos;
+      float pull = uPtrAmt * exp(-dot(dp, dp) * 0.022);
+      pos += dp * pull * 0.42;
+    }
     vColor = aColor;
     vec4 mv = modelViewMatrix * vec4(pos, 1.0);
     gl_PointSize = aSize * uDpr * (72.0 / max(-mv.z, 0.1)) * (1.0 - 0.25 * uSpread);
@@ -1925,6 +2018,7 @@ function applyTheme(index) {
     starMat.emissive.setHex(T.star.emissive);
   }
   if (heartLight) heartLight.color.setHex(T.star.light);
+  paintLights(T);
   if (heartGlow) heartGlow.material.color.setHex(T.star.glow);
   if (heartAura) heartAura.material.color.setHex(T.star.aura);
   paintOrnaments(null);
@@ -1994,6 +2088,9 @@ function buildTreeParticles() {
     // 叠起来就过曝成一片白。uEnergy 就是用来把「累加后的和」拉回可读区间的
     // 那一个旋钮，数值由 analyze 截图实测标定（见 OPTIMIZATION.md）。
     uEnergy: { value: TREE_ENERGY },
+    // 手势吸引子：uPtr 是树根局部坐标里的目标点，uPtrAmt 是吸引强度（0=关闭）
+    uPtr: { value: new THREE.Vector3(0, 4, 0) },
+    uPtrAmt: { value: 0 },
   };
   const mat = new THREE.ShaderMaterial({
     uniforms: treeUniforms,
@@ -3428,6 +3525,12 @@ const COMPOSITE_FRAG = `
   uniform float uReveal;        // 0..1 光幕自下而上揭示的进度；>=1 表示已完全揭开
   uniform float uRevealTime;
   uniform vec3 uRevealColor;
+  uniform float uTime;          // 颗粒随机相位
+  uniform float uVignette;      // 暗角强度
+  uniform float uGrain;         // 胶片颗粒强度（显示空间）
+  uniform float uAberration;    // 边缘色差 UV 偏移
+  uniform float uFxaa;          // 低档位（无 MSAA）时用 FXAA 补抗锯齿
+  uniform vec2 uTexel;          // 场景目标的一个纹素
   varying vec2 vUv;
 
   float rhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
@@ -3437,42 +3540,97 @@ const COMPOSITE_FRAG = `
     return mix(mix(rhash(i), rhash(i + vec2(1.0, 0.0)), u.x),
                mix(rhash(i + vec2(0.0, 1.0)), rhash(i + vec2(1.0, 1.0)), u.x), u.y);
   }
+  float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+  // 紧凑版 FXAA：3×3 亮度找边缘方向，再沿垂直方向做一次受限混合
+  vec3 fxaaSample(vec2 uv) {
+    vec3 rgbM = texture2D(tScene, uv).rgb;
+    float lM = luma(rgbM);
+    float lNW = luma(texture2D(tScene, uv + vec2(-1.0, -1.0) * uTexel).rgb);
+    float lNE = luma(texture2D(tScene, uv + vec2( 1.0, -1.0) * uTexel).rgb);
+    float lSW = luma(texture2D(tScene, uv + vec2(-1.0,  1.0) * uTexel).rgb);
+    float lSE = luma(texture2D(tScene, uv + vec2( 1.0,  1.0) * uTexel).rgb);
+    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+    if (lMax - lMin < max(0.0312, lMax * 0.125)) return rgbM;
+    vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), ((lNW + lSW) - (lNE + lSE)));
+    float dirReduce = max((lNW + lNE + lSW + lSE) * 0.25 * 0.125, 0.0078125);
+    float rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = clamp(dir * rcp, vec2(-8.0), vec2(8.0)) * uTexel;
+    vec3 rgbA = 0.5 * (texture2D(tScene, uv + dir * (1.0 / 3.0 - 0.5)).rgb
+                     + texture2D(tScene, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+    vec3 rgbB = rgbA * 0.5 + 0.25 * (texture2D(tScene, uv - dir * 0.5).rgb
+                                   + texture2D(tScene, uv + dir * 0.5).rgb);
+    float lB = luma(rgbB);
+    return (lB < lMin || lB > lMax) ? rgbA : rgbB;
+  }
 
   void main() {
     vec2 uv = vUv;
-    // 光幕前沿：线性上升 + 中间略高（像穹顶一样先把树包住）+ 轻微起伏
-    float wave = 0.030 * sin(uv.x * 9.0 + uRevealTime * 1.3)
-               + 0.016 * sin(uv.x * 23.0 - uRevealTime * 2.1)
-               + 0.010 * sin(uv.x * 47.0 + uRevealTime * 3.4);
-    float dome = 0.075 * (1.0 - pow(abs(uv.x - 0.5) * 2.0, 1.6));
-    float edge = uReveal * 1.42 - 0.16 + dome + wave;
-    float below = edge - uv.y;       // > 0 表示在前沿之下（已被光照亮）
-    float vis = smoothstep(-0.012, 0.03, below);
-    float glowAmt = smoothstep(0.0, 0.05, uReveal) * (1.0 - smoothstep(0.86, 1.0, uReveal));
+    // 光幕只在揭示期间存在；uReveal>=1 后整段分支被跳过，不再每像素算噪声
+    bool revealing = uReveal < 0.9999;
+    vec2 dis = vec2(0.0);
+    float below = 0.0, vis = 1.0, glowAmt = 0.0;
+    if (revealing) {
+      // 光幕前沿：线性上升 + 中间略高（像穹顶一样先把树包住）+ 轻微起伏
+      float wave = 0.030 * sin(uv.x * 9.0 + uRevealTime * 1.3)
+                 + 0.016 * sin(uv.x * 23.0 - uRevealTime * 2.1)
+                 + 0.010 * sin(uv.x * 47.0 + uRevealTime * 3.4);
+      float dome = 0.075 * (1.0 - pow(abs(uv.x - 0.5) * 2.0, 1.6));
+      float edge = uReveal * 1.42 - 0.16 + dome + wave;
+      below = edge - uv.y;       // > 0 表示在前沿之下（已被光照亮）
+      vis = smoothstep(-0.012, 0.03, below);
+      glowAmt = smoothstep(0.0, 0.05, uReveal) * (1.0 - smoothstep(0.86, 1.0, uReveal));
+      // 贴近前沿的轻微纵向折射，让画面像隔着热浪浮出来
+      dis = vec2(0.0, 0.006 * exp(-abs(below) * 26.0) * sin(uv.x * 30.0 + uRevealTime * 2.4));
+    }
 
-    // 贴近前沿的轻微纵向折射，让画面像隔着热浪浮出来
-    vec2 dis = vec2(0.0, 0.006 * exp(-abs(below) * 26.0) * sin(uv.x * 30.0 + uRevealTime * 2.4));
-    vec3 c = texture2D(tScene, uv + dis).rgb;
-    c += texture2D(tBloomTight, uv + dis).rgb * uTight;
-    c += texture2D(tBloomWide, uv + dis).rgb * uWide;
+    // 镜头色差：越靠边缘 RGB 分离越明显，只留极轻的一点暖边
+    vec2 ca = uv - 0.5;
+    float caAmt = uAberration * (0.25 + dot(ca, ca) * 2.2);
+    vec2 suv = uv + dis;
+    vec3 c;
+    if (uFxaa > 0.5) {
+      c = fxaaSample(suv);
+    } else {
+      c = vec3(
+        texture2D(tScene, suv + ca * caAmt).r,
+        texture2D(tScene, suv).g,
+        texture2D(tScene, suv - ca * caAmt).b
+      );
+    }
+    c += texture2D(tBloomTight, suv).rgb * uTight;
+    c += texture2D(tBloomWide, suv).rgb * uWide;
     c *= uExposure;
 
-    // 光幕前沿：亮带 + 竖向光线 + 柔和外晕（线性 HDR 里叠加，色调映射后自然出白芯）
-    float band = exp(-abs(below) * 46.0);
-    float halo = exp(-abs(below) * 9.0);
-    float rays = 0.55 + 0.45 * rnoise(vec2(uv.x * 58.0 + uRevealTime * 0.7, 3.0 + uRevealTime * 0.5));
-    rays *= 0.7 + 0.3 * rnoise(vec2(uv.x * 19.0 - uRevealTime * 0.4, 9.0));
-    vec3 lightCol = uRevealColor * (band * 1.75 * rays + halo * 0.16 * rays);
+    // 分离色调：暗部压一点青蓝、亮部提一点暖金，夜色有冷暖层次而不是死黑
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c *= mix(vec3(0.92, 0.97, 1.07), vec3(1.06, 1.0, 0.93), smoothstep(0.04, 0.55, lum));
 
-    // 光幕之上留一层极暗的夜色而不是纯黑，避免硬边
-    vec3 night = vec3(0.004, 0.008, 0.016);
-    c = mix(night, c, vis);
-    c += lightCol * glowAmt;
-    c += uRevealColor * halo * 0.10 * glowAmt * vis;
+    if (revealing) {
+      // 光幕前沿：亮带 + 竖向光线 + 柔和外晕（线性 HDR 里叠加，色调映射后自然出白芯）
+      float band = exp(-abs(below) * 46.0);
+      float halo = exp(-abs(below) * 9.0);
+      float rays = 0.55 + 0.45 * rnoise(vec2(uv.x * 58.0 + uRevealTime * 0.7, 3.0 + uRevealTime * 0.5));
+      rays *= 0.7 + 0.3 * rnoise(vec2(uv.x * 19.0 - uRevealTime * 0.4, 9.0));
+      vec3 lightCol = uRevealColor * (band * 1.75 * rays + halo * 0.16 * rays);
+      // 光幕之上留一层极暗的夜色而不是纯黑，避免硬边
+      vec3 night = vec3(0.004, 0.008, 0.016);
+      c = mix(night, c, vis);
+      c += lightCol * glowAmt;
+      c += uRevealColor * halo * 0.10 * glowAmt * vis;
+    }
+
+    // 暗角：四角轻压，把视线收拢到树与星顶
+    float rr = length((uv - 0.5) * vec2(1.06, 1.0));
+    float vig = 1.0 - smoothstep(0.26, 0.86, rr);
+    c *= mix(1.0 - uVignette, 1.0, vig);
 
     gl_FragColor = vec4(c, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    // 胶片颗粒：放在 sRGB 编码之后，压掉暗部色带，也把照片层之外的画面统一成一种质感
+    float g = rhash(gl_FragCoord.xy + floor(uTime * 24.0) * 17.0) - 0.5;
+    gl_FragColor.rgb += g * uGrain;
   }
 `;
 
@@ -3484,7 +3642,7 @@ function buildComposite() {
     depthBuffer: false,
     ...extra,
   });
-  sceneRT = rt({ depthBuffer: true, samples: 0 });   // 这层全是柔边精灵，MSAA 帮不上忙
+  sceneRT = rt({ depthBuffer: true, samples: msaaSamples() });   // MSAA 按档位开：实体挂饰/礼物盒/树干的边缘不再锯齿
   bloomA = rt(); bloomB = rt(); bloomC = rt(); bloomD = rt();
 
   fsScene = new THREE.Scene();
@@ -3513,6 +3671,12 @@ function buildComposite() {
     uReveal: { value: 1 },
     uRevealTime: { value: 0 },
     uRevealColor: { value: new THREE.Color(0xffe2b0) },
+    uTime: { value: 0 },
+    uVignette: { value: 0.34 },
+    uGrain: { value: 0.024 },
+    uAberration: { value: 0.0018 },
+    uFxaa: { value: 0 },
+    uTexel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) },
   }, true);
   return true;
 }
@@ -3593,6 +3757,15 @@ function renderFrame() {
   matComposite.uniforms.uReveal.value = revealCur;
   matComposite.uniforms.uRevealTime.value = elapsed;
   matComposite.uniforms.uRevealColor.value.copy(revealColor);
+  matComposite.uniforms.uTime.value = elapsed;
+  // 低档位关掉色差与颗粒，省两次采样与一次噪声
+  const postFx = quality.tier < 2;
+  matComposite.uniforms.uAberration.value = postFx ? 0.0018 : 0;
+  matComposite.uniforms.uGrain.value = postFx ? 0.024 : 0;
+  matComposite.uniforms.uVignette.value = postFx ? 0.34 : 0.26;
+  // 低档位 sceneRT 没有 MSAA：用 FXAA 在合成里补一层抗锯齿
+  matComposite.uniforms.uFxaa.value = postFx ? 0 : 1;
+  matComposite.uniforms.uTexel.value.set(1 / sceneRT.width, 1 / sceneRT.height);
   const _p1 = PERF_ON ? performance.now() : 0;
   renderPass(matComposite, null);
   if (PERF_ON) perfMark("pass:composite", _p1);
@@ -3600,7 +3773,7 @@ function renderFrame() {
   // ④ 照片层直接上屏。scene.background 会强制清屏，所以这一趟要先把背景摘掉，
   //    并关掉 autoClear，否则刚合成好的画面会被背景色覆盖。
   //    光幕揭示期间先不画照片（它在合成遮罩之外），等光幕完全揭开后再逐张挂上。
-  if (revealCur < 1) return;
+  if (revealCur < 1 || photoObjects.length === 0) return;
   const bg = scene.background;
   scene.background = null;
   renderer.autoClear = false;
@@ -3700,9 +3873,14 @@ function paintReveal(T) {
 function updateReveal(time) {
   if (!revealBeam) return;
   if (revealCur >= 1) {
-    if (revealMat.uniforms.uStrength.value !== 0) revealMat.uniforms.uStrength.value = 0;
+    // 揭示结束后整块弧面直接移出渲染队列：加法混合的透明面留着每帧都要跑一遍片元
+    if (revealBeam.visible) {
+      revealBeam.visible = false;
+      revealMat.uniforms.uStrength.value = 0;
+    }
     return;
   }
+  if (!revealBeam.visible) revealBeam.visible = true;
   // 光幕底边从雪地以下一路升到夜空之上，并随进度略微外扩（「围着」场景升起来）
   const baseY = lerp(-12, 30, revealCur);
   revealBeam.position.y = baseY + REVEAL_BEAM_H * 0.5;
@@ -3815,8 +3993,12 @@ function pumpPhotoDecode() {
     active++;
     const t0 = PERF_ON ? performance.now() : 0;
     loadPhoto(job.rec.src, FRAME_W)
-      .then(({ bitmap, aspect }) => { job.bitmap = bitmap; job.aspect = aspect; job.state = 2; perfMark("photo-decode", t0); })
-      .catch((e) => { job.error = e; job.state = 2; });
+      .then(({ bitmap, aspect }) => {
+        // 解码期间照片已被删除：位图直接关掉，不再写进任何相框
+        if (job.cancelled) { try { bitmap.close?.(); } catch (e) { /* 忽略 */ } return; }
+        job.bitmap = bitmap; job.aspect = aspect; job.state = 2; perfMark("photo-decode", t0);
+      })
+      .catch((e) => { if (job.cancelled) return; job.error = e; job.state = 2; });
   }
 }
 
@@ -3826,6 +4008,11 @@ function flushPhotoJobs() {
     const job = photoJobs[i];
     if (job.state !== 2) continue;
     photoJobs.splice(i, 1);
+    if (job.cancelled) {
+      try { job.bitmap?.close?.(); } catch (e) { /* 忽略 */ }
+      pumpPhotoDecode();
+      return;
+    }
     const rec = job.rec;
     const _st = PERF_ON ? performance.now() : 0;
     if (job.error) {
@@ -3851,11 +4038,13 @@ function createPhotoObject(rec) {
   // 平面用单位几何体 + scale，照片区宽高比变化时只需改 scale，不用重建几何体
   const plane = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
-    new THREE.MeshBasicMaterial({ map: frame.tex, transparent: true, side: THREE.DoubleSide, toneMapped: false })
+    // forceSinglePass：双面透明材质默认会画两趟（正反面各一趟），相框是平的，
+    // 一趟就够，直接省掉一倍 draw call
+    new THREE.MeshBasicMaterial({ map: frame.tex, transparent: true, side: THREE.DoubleSide, toneMapped: false, forceSinglePass: true })
   );
   const halo = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
-    new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })
   );
   // 吊绳：从相框顶边两角斜向上收拢到一点，像真的用细线挂起来。
   // 用单位坐标建一次几何体，尺寸变化时只改 scale / position。
@@ -3938,6 +4127,13 @@ export function removePhoto(id) {
   const i = photos.findIndex(p => p.id === id);
   if (i >= 0) photos.splice(i, 1);
   const oi = photoObjects.findIndex(o => o.id === id);
+  // 取消仍在排队/解码中的任务：否则解码完成后还会往已释放的相框里写位图
+  for (let j = photoJobs.length - 1; j >= 0; j--) {
+    if (photoJobs[j].rec.id !== id) continue;
+    const job = photoJobs[j];
+    job.cancelled = true;
+    if (job.state === 2) { photoJobs.splice(j, 1); try { job.bitmap?.close?.(); } catch (e) { /* 忽略 */ } }
+  }
   if (oi >= 0) {
     const o = photoObjects[oi];
     treeRoot.remove(o.group);
@@ -3974,6 +4170,7 @@ export function playEntrance() {
   reveal.active = true;
   reveal.t = 0;
   revealCur = 0;
+  if (revealBeam) revealBeam.visible = true;
   const to = camera.position.clone();
   const from = to.clone().multiplyScalar(0.66);
   from.y = to.y - 1.5;
@@ -4048,6 +4245,64 @@ function updatePhotos(time, fade = 1, dt = 0.016) {
   }
 }
 
+/* ---- 手势连续量：app.js 每帧写入 window.__xmasPointer（屏幕归一化坐标 + 捏合/双手量） ----
+   这里把它投到过树心、朝向相机的平面上，转成树根局部坐标，作为粒子吸引子的目标点；
+   双手连线角度驱动树的旋转，捏合与双手间距加强吸引强度。没有手势输入时平滑衰减到 0。 */
+const ptrState = { x: 0, y: 0, amt: 0, spin: 0, active: false };
+const _ptrWorld = new THREE.Vector3();
+const _ptrLocal = new THREE.Vector3();
+const _ptrRay = new THREE.Raycaster();
+const _ptrNdc = new THREE.Vector2();
+const _ptrPlane = new THREE.Plane();
+const _ptrNormal = new THREE.Vector3();
+
+function updatePointer(dt) {
+  const p = window.__xmasPointer;
+  const on = !!(p && p.active);
+  ptrState.active = on;
+  if (!on) {
+    ptrState.amt += (0 - ptrState.amt) * (1 - Math.exp(-dt * 3));
+    ptrState.spin *= Math.exp(-dt * 4);
+    if (treeUniforms) treeUniforms.uPtrAmt.value = ptrState.amt;
+    return;
+  }
+  const tx = clamp(Number(p.x) || 0, -1, 1);
+  const ty = clamp(Number(p.y) || 0, -1, 1);
+  const k = 1 - Math.exp(-dt * 8);
+  ptrState.x += (tx - ptrState.x) * k;
+  ptrState.y += (ty - ptrState.y) * k;
+  const pinch = clamp(Number(p.pinch) || 0, 0, 1);
+  const spread = Number.isFinite(p.spread) ? clamp(p.spread, 0.4, 2.2) : 1;
+  const strength = clamp(0.5 + pinch * 0.45 + (spread - 1) * 0.35, 0.25, 1.25);
+  ptrState.amt += (strength - ptrState.amt) * (1 - Math.exp(-dt * 4));
+  ptrState.spin = clamp(Number(p.rotate) || 0, -0.8, 0.8);
+  if (!treeUniforms || !camera || !controls) return;
+  camera.getWorldDirection(_ptrNormal);
+  _ptrPlane.setFromNormalAndCoplanarPoint(_ptrNormal, controls.target);
+  _ptrNdc.set(ptrState.x, ptrState.y);
+  _ptrRay.setFromCamera(_ptrNdc, camera);
+  if (_ptrRay.ray.intersectPlane(_ptrPlane, _ptrWorld)) {
+    _ptrLocal.copy(_ptrWorld);
+    treeRoot.worldToLocal(_ptrLocal);
+    treeUniforms.uPtr.value.lerp(_ptrLocal, 1 - Math.exp(-dt * 10));
+    treeUniforms.uPtrAmt.value = ptrState.amt;
+  }
+}
+
+/* ---- 待机镜头漂移：用户松手几秒后镜头极慢地绕树呼吸摆动，避免画面完全凝固 ---- */
+let lastInteract = -1e9;
+const _driftOff = new THREE.Vector3();
+const _upAxis = new THREE.Vector3(0, 1, 0);
+function applyIdleDrift(time) {
+  if (REDUCED_MOTION || entrance || ptrState.active) return;
+  if (time - lastInteract < 6) return;
+  const drift = Math.sin(time * 0.16) * 0.0011 + Math.sin(time * 0.07 + 1.3) * 0.0006;
+  _driftOff.copy(camera.position).sub(controls.target).applyAxisAngle(_upAxis, drift);
+  camera.position.copy(controls.target).add(_driftOff);
+  camera.position.y += Math.sin(time * 0.23) * 0.0035;
+  camera.lookAt(controls.target);
+}
+
 function animate() {
   requestAnimationFrame(animate);
   const _f0 = PERF_ON ? performance.now() : 0;
@@ -4060,6 +4315,7 @@ function animate() {
   elapsed += rawDt;
   const time = elapsed;
   feedWatchdog(rawDt);
+  updatePointer(dt);
 
   // 演出推进与包络：必须在使用 showEnv 之前算出来
   const _s0 = PERF_ON ? performance.now() : 0;
@@ -4069,7 +4325,9 @@ function animate() {
 
   // 开场光幕进度：屏幕遮罩与 3D 光幕共用同一个 revealCur
   if (reveal.active) {
-    reveal.t += dt;
+    // 减少动态效果时把揭示压缩到约 1/3 时长（app.js 会同步缩短外层等待）
+    const speed = REDUCED_MOTION || window.__xmasReducedMotion ? 3.2 : 1;
+    reveal.t += dt * speed;
     if (reveal.t >= REVEAL_DUR) {
       reveal.active = false;
       revealCur = 1;
@@ -4102,7 +4360,7 @@ function animate() {
   // 旋转：基础缓慢旋转 + 手掌顺逆时针控制；OK 四散时轻微加速，营造绽放感
   spinCur += (gesture.spin - spinCur) * (1 - Math.exp(-dt * 6));
   const spinBoost = gesture.ok ? 0.5 : 0;
-  treeRoot.rotation.y += dt * (0.06 + spreadCur * 0.12 + spinCur + spinBoost + showEnv * 0.55);
+  treeRoot.rotation.y += dt * (0.06 + spreadCur * 0.12 + spinCur + spinBoost + showEnv * 0.55 + ptrState.spin * 0.9);
   treeRoot.position.y = Math.sin(time * 0.7) * 0.1;
 
   // 更新 shader uniform（位置插值全在 GPU）
@@ -4110,7 +4368,7 @@ function animate() {
   treeUniforms.uTime.value = time;
   const sceneFade = fadeCur * introCur;   // 入场淡入 × 手势淡出
   treeUniforms.uFade.value = sceneFade;
-  updateOrnaments(clamp(spreadCur, 0, 1));
+  updateOrnaments(clamp(spreadCur, 0, 1), time);
   updateLightTwinkle(time);
 
   // 烟花：定时放一朵，同时推进正在燃放的
@@ -4176,7 +4434,10 @@ function animate() {
   }
   // 场景本体很快到全亮（0.6 秒）：开场的「慢慢出来」交给光幕遮罩（revealCur）负责
   introCur = Math.min(1, introCur + dt / 0.6);
-  if (!entrance) controls.update();
+  if (!entrance) {
+    applyIdleDrift(time);
+    controls.update();
+  }
   const _r0 = PERF_ON ? performance.now() : 0;
   renderFrame();
   if (PERF_ON) {
@@ -4408,12 +4669,16 @@ function buildScene() {
   controls.maxDistance = 40;
   controls.maxPolarAngle = Math.PI * 0.88;
   controls.target.set(0, 0.4, 0);
+  // 记录用户最后一次操作时间：待机镜头漂移只在长时间无操作后才接管
+  controls.addEventListener("start", () => { lastInteract = elapsed; });
+  controls.addEventListener("end", () => { lastInteract = elapsed; });
   applyFit(true);
 
   treeRoot = new THREE.Group();
   scene.add(treeRoot);
 
   const _t0 = performance.now();
+  buildLights();
   buildEnvironment(); perfMark("env", _t0);
   let _tb = performance.now(); buildSky(); perfMark("sky", _tb);
   _tb = performance.now(); buildSnow(); perfMark("snow", _tb);
@@ -4443,20 +4708,28 @@ function buildScene() {
       resizePending = 0;
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
+      // 窗口尺寸变了，像素预算对应的 DPR 也要重算（横竖屏切换时尤其明显）
+      quality.dpr = budgetDpr(QUALITY_TIERS[quality.tier]);
+      applyDpr();
       renderer.setSize(window.innerWidth, window.innerHeight, false);
-      if (treeUniforms) treeUniforms.uDpr.value = quality.dpr;
-      if (snowUniforms) snowUniforms.uDpr.value = quality.dpr;
-      if (starUniforms) starUniforms.uDpr.value = quality.dpr;
-      if (glintUniforms) glintUniforms.uDpr.value = quality.dpr;
-      if (yard && yard.fairyUniforms) yard.fairyUniforms.uDpr.value = quality.dpr;
       applyFit(false);
     });
   });
 
   bindPhotoPicking();
 
-  bootLog = `✅ 螺旋发光粒子场景就绪（画质 ${quality.name} · ${quality.particles} 粒子 · DPR ${quality.dpr} · ${linear ? "线性累加合成" : "直接渲染"}）`;
+  bootLog = `✅ 螺旋发光粒子场景就绪（画质 ${quality.name} · ${quality.particles} 粒子 · DPR ${quality.dpr.toFixed(2)} · ${linear ? "线性累加合成" : "直接渲染"}）`;
   if (PERF_ON) window.__xmas = { camera, controls, scene, renderer, triggerMeteorShower, startShow, quality, launchSleigh, launchFireworks, santa, reveal, playEntrance };
+  // 贺卡导出：同步渲染一帧后立刻取像素。同一任务内浏览器还没合成，绘制缓冲仍在，
+  // 所以不需要 preserveDrawingBuffer（常驻开启会拖慢每帧的交换）。
+  window.__xmasCapture = () => {
+    try {
+      renderFrame();
+      return renderer.domElement.toDataURL("image/png");
+    } catch (e) {
+      return null;
+    }
+  };
 
   // 预热：先把场景里所有材质的着色器并行编译好，再把整帧真正渲染一次到离屏目标。
   // 若直接渲染第一帧，30 多个着色器程序要现场编译、几何体与纹理要在第一帧上传，

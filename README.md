@@ -42,7 +42,12 @@
 - 🎨 **四套配色主题**：鎏金 / 星夜 / 经典 / 樱粉，右下角按钮或 `T` 键即时切换（丝带、粒子、枝叶、挂饰、光环、星形、雪、天空 / 月亮 / 极光 / 远山 / 地面 / 雪橇灯晕与尾迹一起换）。
 - 🎆 **烟花演出**：夜空随机绽放，手势 OK、比耶、换主题时也会放；捏合手势可以直接「抓」一张照片到眼前。
 - ✨ **点灯演出**：进入后自动播一次约 6.8 秒的「点灯仪式」—— 星芒先亮 → 丝带自下而上点亮 → 挂饰光波扫过 → 烟花连放 → 圣诞老人雪橇飞越 → 一小群流星划过 → 树加速旋转；右下角「演出」按钮、`S` 键或点赞手势可随时重播。
-- 🔒 **隐私优先 + 完全离线**：Three.js 与 MediaPipe 依赖全部本地化在 `vendor/`，无需联网、无需 CDN，摄像头数据不出本机。
+- 🔒 **隐私优先 + 完全离线**：Three.js 与 MediaPipe 依赖全部本地化在 `vendor/`，拉丁字体自托管在 `fonts/`，无需联网、无需 CDN，摄像头数据不出本机。
+- 🎞️ **画面质感**：合成阶段统一做 ACES 色调映射 + 暗角 + 胶片颗粒 + 轻微边缘色差 + 分离色调；场景线性目标按档位开 4× / 2× MSAA（最低档用 FXAA 补抗锯齿）；DPR 受约 260 万像素预算约束（高分屏不再按 DPR 2 全量渲染）；冷月光 + 暖侧光 + 半球光三盏真实光源，配 14 块灯板程序化环境贴图；挂饰有按高度分相位的微风摆动、待机时镜头极慢呼吸漂移、手势指尖附近粒子被吸成光涡。
+- 🎛️ **没有摄像头也能玩完整流程**：右下角常驻「许个愿 / 放烟花 / 收下祝福」——许愿抽一条心愿短句，放烟花在夜空炸开，收下祝福进入终章（烟花 + 流星雨 + 雪橇 + 祝福语）并生成一张贺卡 PNG 下载。
+- 💌 **可定制的请帖**：`?to=名字&from=落款&msg=一句话` 或同目录 `gift.json`（`{to, from, message}`）可改收礼人、落款与题字；上传的照片、题字与落款存进 IndexedDB / localStorage，下次打开仍在；照片标题按照片 id 持久化，删除照片会同步释放位图与解码任务。
+- 🎵 **音乐盒环境音**：WebAudio 合成的三层结构 —— Fmaj7/Cmaj7 低音铺底、3/4 拍 76 BPM 十六小节音乐盒旋律（带声像与回声）、偶发高音铃音与雪橇铃；全部经总音量节点，受静音开关与页面可见性控制。
+- ♿ **可访问性与适配**：弹层统一 `role="dialog"` + 焦点陷阱 + Esc 关闭 + 焦点归还；`prefers-reduced-motion` 下关闭漂移/风摆并缩短揭示；正文字号不低于 11px、触控目标不小于 40px、弱化文字对比度提高；`noscript` 下仍能看到请帖与祝福。
 
 ---
 
@@ -91,6 +96,18 @@ npx serve .        # 或 python -m http.server 5173
 ```
 
 > 第一次点击「开启摄像头」时，浏览器会弹出授权请求，点「允许」即可。手势模型（`hand_landmarker.task`，约 7.5 MB）在本地加载，首次可能需要几秒。
+
+### 测试与 CI
+
+```bash
+npm ci            # 安装测试依赖（vitest / @playwright/test）
+npm run lint:js   # 语法检查（app.js / main.js / audio.js / gesture-learn.js / server.js）
+npm test          # Vitest：服务端压缩 / ETag / HEAD / 路径安全 / 照片接口 + 页面静态契约
+npm run test:e2e  # Playwright：首屏请帖、demo 路径零 MediaPipe 请求、按钮交互、移动端视口
+npm run test:all  # 两者都跑
+```
+
+服务端支持 `PORT` / `HOST` 环境变量（默认 `127.0.0.1:5173`）：`PORT=5188 node server.js`。GitHub Actions（`.github/workflows/ci.yml`）在每次 push / PR 上跑 `lint:js`、`npm test` 与 Playwright 冒烟，失败时上传报告。
 
 ---
 
@@ -216,8 +233,16 @@ npx serve .        # 或 python -m http.server 5173
 ├── app.js                MediaPipe 手势识别 / 交互主逻辑 / 主循环
 ├── gesture-learn.js      手势训练引擎（k-NN + 轻量神经网络）
 ├── store.js              状态总线与事件总线
-├── audio.js              WebAudio 合成音效（底噪 / 风铃 / 提示音）
-├── server.js             零依赖静态服务器（含 /api/photos 扫描）
+├── audio.js              WebAudio 合成音效（音乐盒三层旋律 / 提示音）
+├── server.js             零依赖静态服务器（gzip/brotli + ETag/304 + 缓存头 + HEAD + /api/photos）
+├── favicon.svg           站点图标
+├── robots.txt            爬虫说明
+├── fonts/                自托管拉丁字体（Cormorant Garamond / Outfit，woff2）
+├── tests/                Vitest 集成/静态测试 + Playwright 冒烟（e2e/）
+├── scripts/              check-syntax.mjs（npm run lint:js）
+├── .github/workflows/    CI（unit + e2e）
+├── playwright.config.js  Playwright 配置（自动拉起 5188 端口的服务）
+├── vitest.config.mjs     Vitest 配置
 ├── hand_landmarker.task  MediaPipe 手部关键点模型
 ├── start.bat             Windows 一键启动脚本
 ├── vendor/               本地化依赖（Three.js + MediaPipe WASM）
@@ -239,14 +264,14 @@ npx serve .        # 或 python -m http.server 5173
 | 模块    | 技术                                                              |
 | ----- | --------------------------------------------------------------- |
 | 3D 渲染 | Three.js r160：11 个 `InstancedMesh` 挂饰（漆面球 / 闪粉球 / 洋葱球 / 宝石 / 彩绘球 / 珠光球 / 帽扣 / 礼盒 / 丝带 / 拐杖糖 / 雪花 / 灯泡）+ 发光丝带 `Mesh` + 闪粉 `Points` + 星形树顶 + 飘雪；`MeshPhysicalMaterial` 用到 clearcoat / iridescence / sheen / bumpMap，配 PMREM 环境贴图与程序化 canvas 贴图；背景为天穹着色器 + 月亮 + 远山剪影 + 闪烁星点 + 雪地反光 + 流星 / 流星雨的六层结构；庭院为顶点色烘光的不受光材质 + 实例化（雪堆 / 松树 / 栅栏 / 灯笼）与标准 / 物理材质（礼盒 / 丝带）混用 |
-| 色彩管线  | 发光层画进半浮点线性目标累加 → 亮部提取 + 两级可分离高斯 bloom → 一屏 quad 统一做 ACES 色调映射 + sRGB 编码；挂饰与照片单独直接上屏 |
-| 性能优化  | 位置插值全部放进 GPU 着色器，CPU 每帧只更新 `uSpread` / `uTime` 等少量 uniform；画质三档 + 帧率看门狗自动降档；入场前后台预构建（`compileAsync` 并行编译 + 照片层变体预编译 + 离屏预热帧），照片解码并发 2 / 每帧最多落地 1 张 |
-| 手势识别  | MediaPipe HandLandmarker（本地 WASM），21 点手部关键点，几何判据 + 迟滞防抖         |
+| 色彩管线  | 发光层画进半浮点线性目标累加（按档位 4× / 2× MSAA，低档 FXAA）→ 亮部提取 + 两级可分离高斯 bloom → 一屏 quad 统一做 ACES 色调映射 + sRGB 编码 + 暗角 / 颗粒 / 色差 / 分离色调；照片层单独直接上屏（`forceSinglePass`） |
+| 性能优化  | 位置插值全部放进 GPU 着色器，CPU 每帧只更新 `uSpread` / `uTime` 等少量 uniform；画质三档 + 帧率看门狗自动降档；DPR 受像素预算约束（约 260 万像素）；入场前后台预构建（`compileAsync` 并行编译 + 照片层变体预编译 + 离屏预热帧），照片解码并发 2 / 每帧最多落地 1 张 |
+| 手势识别  | MediaPipe HandLandmarker（本地 WASM，点击后才加载），21 点手部关键点，One-Euro 滤波 + 置信度门控 + 几何判据 + 迟滞防抖；连续量（指尖 / 捏合 / 双手间距与角度）输出到 `window.__xmasPointer` |
 | 手势学习  | 52 维旋转 / 尺度 / 平移不变特征 + 距离加权 k-NN，可选浏览器内 SGD 训练的轻量 MLP           |
 | 状态管理  | `store.js` 单一状态源 + 事件总线，解耦识别 / UI / 3D 场景                       |
-| 音效    | `audio.js` 纯 WebAudio 合成：正弦铺底 + 低通 + 呼吸 LFO、五声音阶钟音、交互提示音 |
+| 音效    | `audio.js` 纯 WebAudio 合成：低音铺底（Fmaj7/Cmaj7）+ 音乐盒 3/4 拍旋律（声像 + 回声）+ 高音铃音/雪橇铃点缀 + 交互提示音 |
 | 拾取    | `Raycaster` 打在 `PHOTO_LAYER` 的相框平面上，位移 > 6px 视为拖动不触发点击        |
-| 服务端   | 原生 Node.js `http` 模块，零第三方依赖，含路径穿越防护                             |
+| 服务端   | 原生 Node.js `http` 模块，零第三方依赖；br/gzip 懒加载预压缩与内存缓存、弱 ETag/304、Cache-Control、HEAD、路径穿越与空字节防护 |
 
 ---
 
