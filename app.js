@@ -119,6 +119,10 @@ const victorySince = [0, 0];
 const thumbSince = [0, 0];
 let viewerState = { open: false, id: null, anim: null, capAnim: null, closeAnim: null };
 let viewerEditing = false;
+// 幻灯片自动播放：on 为开关，timer 仅在查看器打开且播放中存活
+const SLIDESHOW_INTERVAL_MS = 3500;
+const slideshow = { on: false, timer: null };
+let slideshowBtn = null;
 
 // OK 文案展示状态
 let wishAnimating = false;
@@ -361,7 +365,7 @@ function ensureDebugPanel() {
 }
 window.addEventListener("keydown", (e) => {
   if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
-  if (e.key === "d" || e.key === "D") {
+  if ((e.key === "d" || e.key === "D") && !viewerState.open) {
     debugOn = !debugOn;
     const p = ensureDebugPanel();
     p.style.display = debugOn ? "block" : "none";
@@ -398,6 +402,67 @@ function showToast(msg, dur = 2600) {
   toastTimer = setTimeout(() => els.toast.classList.remove("is-visible"), dur);
 }
 bus.on("ui:toast", ({ msg, dur }) => showToast(msg, dur));
+
+/* ============================================================
+   一·二、动态样式（不修改 styles.css，统一注入 #xmas-dyn-style）
+   ============================================================ */
+function ensureDynStyle() {
+  let style = document.getElementById("xmas-dyn-style");
+  if (style) return style;
+  style = document.createElement("style");
+  style.id = "xmas-dyn-style";
+  style.textContent = `
+/* 整页拖拽上传提示（pointer-events:none，不拦截 drop 目标） */
+.xmas-drop-overlay{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(circle at 50% 40%,rgba(20,32,44,.78),rgba(3,8,14,.86));backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .22s ease,visibility .22s ease}
+.xmas-drop-overlay.is-visible{opacity:1;visibility:visible}
+.xmas-drop-overlay__card{display:flex;flex-direction:column;align-items:center;gap:10px;padding:38px 46px;border:1.5px dashed rgba(240,214,160,.55);border-radius:20px;background:rgba(8,14,22,.55);box-shadow:0 24px 80px rgba(0,0,0,.5);color:#f6ecd8;text-align:center;transform:scale(.96);transition:transform .22s ease}
+.xmas-drop-overlay.is-visible .xmas-drop-overlay__card{transform:scale(1)}
+.xmas-drop-overlay__star{font-size:28px;line-height:1;color:#f0d6a0}
+.xmas-drop-overlay__title{font-family:var(--serif-zh,Georgia,serif);font-size:17px;font-weight:500;letter-spacing:.1em}
+.xmas-drop-overlay__sub{font-size:12px;letter-spacing:.08em;color:rgba(246,236,216,.68)}
+/* 大图查看器：幻灯片开关按钮 */
+.photo-viewer__slide{position:absolute;left:50%;bottom:max(58px,calc(env(safe-area-inset-bottom) + 42px));z-index:5;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 18px;transform:translateX(-50%);border:1px solid rgba(240,214,160,.3);border-radius:999px;background:rgba(5,14,10,.42);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:rgba(246,236,216,.86);font-family:var(--serif-zh,Georgia,serif);font-size:12px;letter-spacing:.16em;line-height:1;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .4s ease .15s,color .2s,border-color .2s,background .2s}
+.photo-viewer.is-open .photo-viewer__slide{opacity:1;pointer-events:auto}
+.photo-viewer__slide:hover{color:#ffe9bd;border-color:rgba(240,214,160,.65)}
+.photo-viewer__slide[aria-pressed="true"]{color:#1a1206;border-color:rgba(240,214,160,.9);background:linear-gradient(135deg,#f6dca4,#e4b96e)}
+.photo-viewer__slide:focus-visible{outline:2px solid rgba(240,214,160,.8);outline-offset:3px}
+/* 回忆面板：分享按钮 */
+.memory-share{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:18px 0 0;padding:11px 16px;border:1px solid rgba(240,214,160,.32);border-radius:999px;background:linear-gradient(135deg,rgba(240,214,160,.1),rgba(240,214,160,.03));color:var(--gold,#ecd29a);font-family:var(--serif-zh,Georgia,serif);font-size:12.5px;letter-spacing:.14em;line-height:1.2;cursor:pointer;transition:border-color .2s,background .2s,color .2s,transform .2s}
+.memory-share:hover{border-color:rgba(240,214,160,.65);background:rgba(240,214,160,.14);color:#ffe9bd}
+.memory-share:active{transform:scale(.985)}
+.memory-share:focus-visible{outline:2px solid rgba(240,214,160,.8);outline-offset:2px}
+/* 快捷键速查浮层 */
+.shortcut-sheet{position:fixed;inset:0;z-index:9500;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(3,8,14,.74);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-family:var(--sans,"PingFang SC","Microsoft YaHei",sans-serif);color:#f2ead8;box-sizing:border-box}
+.shortcut-sheet[hidden]{display:none}
+.shortcut-sheet *{box-sizing:border-box}
+.shortcut-sheet__card{width:min(600px,100%);max-height:80vh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:26px 26px 22px;border:1px solid rgba(240,214,160,.28);border-radius:18px;background:linear-gradient(160deg,rgba(16,24,34,.97),rgba(8,12,20,.97));box-shadow:0 28px 90px rgba(0,0,0,.62)}
+.shortcut-sheet__head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:14px}
+.shortcut-sheet__eyebrow{color:#e8c88a;font-size:12px;letter-spacing:.26em;text-transform:uppercase}
+.shortcut-sheet__title{margin:6px 0 0;font-family:var(--serif-zh,Georgia,serif);font-size:19px;font-weight:500;letter-spacing:.08em;color:#fff6e2}
+.shortcut-sheet__close{flex:0 0 auto;display:grid;place-items:center;width:32px;height:32px;border:1px solid rgba(240,214,160,.28);border-radius:50%;background:rgba(240,214,160,.06);color:#f2ead8;font-size:16px;line-height:1;cursor:pointer;transition:border-color .2s,color .2s,transform .2s}
+.shortcut-sheet__close:hover{color:#ffe9bd;border-color:rgba(240,214,160,.65);transform:rotate(90deg)}
+.shortcut-sheet__close:focus-visible{outline:2px solid rgba(240,214,160,.8);outline-offset:2px}
+.shortcut-sheet__group{margin-top:16px;padding-top:14px;border-top:1px solid rgba(240,214,160,.14)}
+.shortcut-sheet__group:first-of-type{margin-top:6px;padding-top:0;border-top:0}
+.shortcut-sheet__group h3{margin:0 0 9px;font-size:12px;font-weight:500;letter-spacing:.2em;color:#e8c88a}
+.shortcut-sheet__list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:7px 18px;margin:0;padding:0;list-style:none}
+.shortcut-sheet__list li{display:flex;align-items:baseline;gap:10px;font-size:12.5px;line-height:1.65;color:rgba(242,234,216,.86)}
+.shortcut-sheet__list kbd{flex:0 0 auto;min-width:52px;padding:1px 8px;border:1px solid rgba(240,214,160,.3);border-radius:6px;background:rgba(240,214,160,.08);color:#f0d6a0;font-family:inherit;font-size:12px;text-align:center;white-space:nowrap}
+.shortcut-sheet__foot{margin:18px 0 0;font-size:12px;letter-spacing:.06em;color:rgba(242,234,216,.55);text-align:center}
+@media (max-width:720px){
+  .photo-viewer__slide{bottom:max(52px,calc(env(safe-area-inset-bottom) + 38px));padding:7px 15px;font-size:12px}
+}
+@media (max-width:520px){
+  .shortcut-sheet{padding:12px}
+  .shortcut-sheet__card{padding:20px 16px 18px;max-height:80vh}
+  .shortcut-sheet__list{grid-template-columns:1fr;gap:6px}
+  .shortcut-sheet__title{font-size:17px}
+}
+`;
+  document.head.appendChild(style);
+  return style;
+}
+ensureDynStyle();
 
 /* ============================================================
    一·五、题字（To: xxx）—— 编辑 / 自适应字号 / 本地保存
@@ -1582,6 +1647,8 @@ function showViewer(rec, dir = 0) {
     els.viewer.classList.add("is-open");
     root.classList.add("viewer-open");
     pushDialog(dialogElFor(els.viewer), { initialFocus: els.viewerClose });
+    ensureSlideshowButton();
+    syncSlideshowButton();
   }
   viewerState.anim?.cancel?.();
   viewerState.capAnim?.cancel?.();
@@ -1622,17 +1689,21 @@ function openViewer(rec) {
   showViewer(rec, 0);
 }
 
-/** 翻页（首尾循环） */
+/** 翻页（首尾循环）；幻灯片播放中手动 / 自动翻页后都重新计时 */
 function stepViewer(dir) {
   if (!viewerState.open || photos.length < 2) return;
   const i = photos.findIndex(p => p.id === viewerState.id);
   if (i < 0) return;
   const next = photos[(i + dir + photos.length) % photos.length];
-  if (next) showViewer(next, dir);
+  if (next) {
+    showViewer(next, dir);
+    if (slideshow.on) armSlideshowTimer();
+  }
 }
 
 function closeViewer(silent = false) {
   if (viewerEditing) endCaptionEdit(true);
+  stopSlideshow();
   const wasOpen = viewerState.open;
   if (viewerState.open && !silent && !reducedMotion()) {
     viewerState.closeAnim = els.viewerCard.animate([
@@ -1650,6 +1721,143 @@ function closeViewer(silent = false) {
   els.viewer.classList.remove("is-open");
   root.classList.remove("viewer-open");
   if (wasOpen) popDialog(dialogElFor(els.viewer));
+}
+
+/* ---- 幻灯片自动播放（空格 / 查看器按钮） ---- */
+function ensureSlideshowButton() {
+  if (slideshowBtn) return slideshowBtn;
+  if (!els.viewer) return null;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "photo-viewer__slide";
+  btn.id = "viewer-slideshow";
+  btn.setAttribute("aria-pressed", "false");
+  btn.title = "自动播放（空格）";
+  btn.textContent = "幻灯片";
+  btn.addEventListener("click", () => toggleSlideshow());
+  els.viewer.appendChild(btn);
+  slideshowBtn = btn;
+  return btn;
+}
+
+function syncSlideshowButton() {
+  if (!slideshowBtn) return;
+  slideshowBtn.setAttribute("aria-pressed", String(slideshow.on));
+  slideshowBtn.textContent = slideshow.on ? "暂停幻灯片" : "幻灯片";
+}
+
+function clearSlideshowTimer() {
+  if (slideshow.timer !== null) {
+    clearInterval(slideshow.timer);
+    slideshow.timer = null;
+  }
+}
+
+function armSlideshowTimer() {
+  clearSlideshowTimer();
+  if (!slideshow.on || !viewerState.open) return;
+  slideshow.timer = setInterval(() => {
+    if (!slideshow.on || !viewerState.open) return;
+    if (viewerEditing) return;          // 正在改标题时不翻页
+    if (photos.length < 2) return;
+    stepViewer(1);
+  }, SLIDESHOW_INTERVAL_MS);
+}
+
+function setSlideshow(on) {
+  const next = !!on;
+  if (slideshow.on === next) { syncSlideshowButton(); return; }
+  slideshow.on = next;
+  if (next && viewerState.open) armSlideshowTimer(); else clearSlideshowTimer();
+  syncSlideshowButton();
+  if (next && viewerState.open) showToast("幻灯片播放中 · 每 3.5 秒翻一页，按空格暂停", 2200);
+}
+
+function toggleSlideshow() {
+  if (!viewerState.open) return;
+  setSlideshow(!slideshow.on);
+}
+
+function stopSlideshow() {
+  slideshow.on = false;
+  clearSlideshowTimer();
+  syncSlideshowButton();
+}
+
+/* ---- 下载当前大图（D 键） ---- */
+function photoDownloadExt(rec) {
+  const file = String((rec && rec.file) || "");
+  const fm = /\.([a-z0-9]{2,5})$/i.exec(file);
+  if (fm) {
+    const ext = fm[1].toLowerCase();
+    return ext === "jpeg" ? "jpg" : ext;
+  }
+  const src = String((rec && rec.src) || "");
+  const dm = /^data:image\/([a-z0-9.+-]+)/i.exec(src);
+  if (dm) {
+    const t = dm[1].toLowerCase();
+    return t === "jpeg" ? "jpg" : t === "svg+xml" ? "svg" : t;
+  }
+  const clean = src.split(/[?#]/)[0];
+  const sm = /\.([a-z0-9]{2,5})$/i.exec(clean);
+  if (sm) {
+    const ext = sm[1].toLowerCase();
+    return ext === "jpeg" ? "jpg" : ext;
+  }
+  return "jpg";
+}
+
+function photoDownloadName(rec) {
+  const title = String((rec && rec.caption) || "圣诞回忆")
+    .replace(/[\\/:*?"<>|\r\n]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 40) || "圣诞回忆";
+  return title + "." + photoDownloadExt(rec);
+}
+
+function triggerAnchorDownload(href, filename) {
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = filename;
+  a.rel = "noopener";
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+async function downloadCurrentPhoto() {
+  if (!viewerState.open) return;
+  const rec = photos.find(p => p.id === viewerState.id);
+  if (!rec || !rec.src) return;
+  const filename = photoDownloadName(rec);
+  const src = String(rec.src);
+  const isRemote = /^https?:\/\//i.test(src);
+  let sameOrigin = !isRemote;
+  if (isRemote) {
+    try { sameOrigin = new URL(src, location.href).origin === location.origin; }
+    catch (e) { sameOrigin = false; }
+  }
+  if (sameOrigin) {
+    // data: / blob: / 同源图片：<a download> 可直接保存
+    triggerAnchorDownload(src, filename);
+    showToast("已保存当前照片", 1600);
+    return;
+  }
+  // 跨域图片：先尝试 fetch 成 Blob（对方允许 CORS 才能成功）
+  try {
+    const res = await fetch(src, { mode: "cors", credentials: "omit", cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    triggerAnchorDownload(url, filename);
+    setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { /* 忽略 */ } }, 4000);
+    showToast("已保存当前照片", 1600);
+  } catch (e) {
+    console.warn("下载当前大图失败", e);
+    showToast("这张照片来自其他网站，浏览器不让直接保存，可以长按图片另存", 3200);
+  }
 }
 
 /* ---- 标题就地编辑 ---- */
@@ -1690,6 +1898,7 @@ els.viewerClose.addEventListener("click", () => closeViewer());
 els.viewer.querySelector(".photo-viewer__backdrop").addEventListener("click", () => closeViewer());
 els.viewerPrev.addEventListener("click", () => stepViewer(-1));
 els.viewerNext.addEventListener("click", () => stepViewer(1));
+ensureSlideshowButton();
 els.viewerTitle.addEventListener("click", beginCaptionEdit);
 els.viewerEdit.addEventListener("click", beginCaptionEdit);
 els.viewerTitleInput.addEventListener("blur", () => endCaptionEdit(true));
@@ -1699,11 +1908,23 @@ els.viewerTitleInput.addEventListener("keydown", (e) => {
   else if (e.key === "Escape") { e.preventDefault(); endCaptionEdit(false); }
 });
 
-// 键盘翻页
+// 键盘翻页 / 幻灯片（空格）/ 下载当前大图（D）
 document.addEventListener("keydown", (e) => {
   if (!viewerState.open || viewerEditing) return;
   if (e.key === "ArrowLeft") { e.preventDefault(); stepViewer(-1); }
   else if (e.key === "ArrowRight") { e.preventDefault(); stepViewer(1); }
+  else if (e.key === " " || e.code === "Space") {
+    e.preventDefault();
+    // 焦点落在关闭 / 翻页按钮上时，空格默认会触发按钮点击：先移开焦点再切换幻灯片
+    const active = document.activeElement;
+    if (active && active !== document.body && els.viewer.contains(active) && typeof active.blur === "function") {
+      try { active.blur(); } catch (err) { /* 忽略 */ }
+    }
+    toggleSlideshow();
+  } else if (e.key === "d" || e.key === "D") {
+    e.preventDefault();
+    downloadCurrentPhoto();
+  }
 });
 
 // 触屏滑动翻页
@@ -1939,33 +2160,214 @@ els.memoryBtn.addEventListener("click", openMemory);
 els.memoryClose.addEventListener("click", closeMemory);
 els.memoryScrim.addEventListener("click", closeMemory);
 
-/** 批量添加图片文件：用短 ID 作标题键并写入 IndexedDB，刷新后仍能恢复 */
-function addFiles(files) {
-  let added = 0;
-  let hasImage = false;
-  for (const f of files) {
-    if (!f.type.startsWith("image/")) continue;
-    hasImage = true;
+/* ---- 分享这份礼物：链接带主题 + 个性化参数，优先系统分享，其次复制到剪贴板 ---- */
+function buildShareUrl() {
+  const base = (location.origin && location.origin !== "null")
+    ? location.origin + location.pathname
+    : location.href.split(/[?#]/)[0];
+  const parts = [];
+  const theme = getTheme();
+  if (theme && theme.key) parts.push("theme=" + encodeURIComponent(theme.key));
+  if (giftTo) parts.push("to=" + encodeURIComponent(giftTo));
+  if (giftFrom) parts.push("from=" + encodeURIComponent(giftFrom));
+  if (giftMessage) parts.push("msg=" + encodeURIComponent(giftMessage));
+  return parts.length ? base + "?" + parts.join("&") : base;
+}
+
+async function copyTextToClipboard(text) {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (e) { /* 无权限 / 非安全上下文：走下面的兜底 */ }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-1000px";
+    ta.style.left = "-1000px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    try { ta.setSelectionRange(0, text.length); } catch (e) { /* 忽略 */ }
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+function isDesktopPointer() {
+  try {
+    if (typeof window.matchMedia === "function" && window.matchMedia("(pointer: fine)").matches) {
+      if (!/Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "")) return true;
+    }
+  } catch (e) { /* 忽略 */ }
+  return false;
+}
+
+async function shareGift() {
+  const url = buildShareUrl();
+  const payload = { title: "一份给你的圣诞礼物", text: "点开，签收你的圣诞树", url };
+  const canNativeShare = typeof navigator.share === "function" &&
+    typeof navigator.canShare === "function" &&
+    navigator.canShare(payload) &&
+    !isDesktopPointer();
+  if (canNativeShare) {
     try {
+      await navigator.share(payload);
+      return;
+    } catch (err) {
+      if (err && err.name === "AbortError") return;   // 用户主动取消：静默
+      // 其他失败（未授权等）继续走复制兜底
+    }
+  }
+  const ok = await copyTextToClipboard(url);
+  showToast(ok ? "链接已复制，发给 TA 吧" : "复制失败，请手动复制地址栏链接", 2600);
+}
+
+(function injectShareButton() {
+  const panel = els.memoryPanel;
+  if (!panel || panel.querySelector(".memory-share")) return;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "memory-share";
+  btn.id = "memory-share-btn";
+  const star = document.createElement("span");
+  star.setAttribute("aria-hidden", "true");
+  star.textContent = "✦";
+  btn.append(star, document.createTextNode("分享这份礼物"));
+  btn.addEventListener("click", shareGift);
+  const body = panel.querySelector(".memory-panel__body") || panel;
+  const listHead = body.querySelector(".memory-list-head");
+  if (listHead && listHead.parentNode) listHead.parentNode.insertBefore(btn, listHead);
+  else body.appendChild(btn);
+})();
+
+/* ---- 上传前处理：格式判断 / 自动标题 / 压缩 ---- */
+const UPLOAD_MAX_EDGE = 1600;
+const UPLOAD_MAX_BYTES = 1.5 * 1024 * 1024;
+const UPLOAD_JPEG_QUALITY = 0.86;
+const UNSUPPORTED_IMAGE_HINT = "这张照片的格式浏览器暂时解不开，转成 JPG 再试试";
+const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|avif|heic|heif|bmp|svg)$/i;
+const HEIC_RE = /\.(heic|heif)$/i;
+
+function isImageLikeFile(f) {
+  if (!f) return false;
+  const name = String(f.name || "");
+  if (IMAGE_EXT_RE.test(name)) return true;
+  return String(f.type || "").toLowerCase().startsWith("image/");
+}
+function isHeicFile(f) {
+  return /^image\/(heic|heif)$/i.test(String(f.type || "")) || HEIC_RE.test(String(f.name || ""));
+}
+function isAvifFile(f) {
+  return /^image\/avif$/i.test(String(f.type || "")) || /\.avif$/i.test(String(f.name || ""));
+}
+
+/** 按拍摄 / 修改日期生成中文标题：节日用专属称呼，其余为「M月D日 · 一个瞬间」 */
+const SPECIAL_DATE_TITLES = { "12-24": "平安夜", "12-25": "圣诞节", "12-31": "跨年夜", "1-1": "元旦" };
+function dateCaption(ts) {
+  let d = new Date(Number.isFinite(ts) && ts > 0 ? ts : Date.now());
+  if (Number.isNaN(d.getTime())) d = new Date();
+  const m = d.getMonth() + 1;
+  const day = d.getDate();
+  const special = SPECIAL_DATE_TITLES[m + "-" + day];
+  return m + "月" + day + "日 · " + (special || "一个瞬间");
+}
+
+/**
+ * 上传前压缩：最长边 > 1600px 或体积 > 1.5MB 时等比缩到最长边 1600 并转 JPEG(0.86)。
+ * 返回 { blob, unsupported }；unsupported=true 表示浏览器解不开该格式（HEIC/AVIF 等），调用方提示并跳过。
+ * createImageBitmap 不可用或解码失败（非 HEIC/AVIF）时回退原文件，不阻断上传。
+ */
+async function prepareUploadBlob(file) {
+  if (isHeicFile(file)) return { blob: null, unsupported: true };
+  if (typeof createImageBitmap !== "function") return { blob: file, unsupported: false };
+  let bitmap = null;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch (e) {
+    if (isAvifFile(file)) return { blob: null, unsupported: true };
+    return { blob: file, unsupported: false };
+  }
+  try {
+    const w = bitmap.width || 0;
+    const h = bitmap.height || 0;
+    if (!(w > 0 && h > 0)) return { blob: file, unsupported: false };
+    const maxEdge = Math.max(w, h);
+    const needResize = maxEdge > UPLOAD_MAX_EDGE;
+    const needShrink = (file.size || 0) > UPLOAD_MAX_BYTES;
+    if (!needResize && !needShrink) return { blob: file, unsupported: false };
+    const scale = Math.min(1, UPLOAD_MAX_EDGE / maxEdge);
+    const tw = Math.max(1, Math.round(w * scale));
+    const th = Math.max(1, Math.round(h * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = tw;
+    canvas.height = th;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return { blob: file, unsupported: false };
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, tw, th);
+    ctx.drawImage(bitmap, 0, 0, tw, th);
+    const blob = await new Promise((resolve) => {
+      try {
+        canvas.toBlob((b) => resolve(b || null), "image/jpeg", UPLOAD_JPEG_QUALITY);
+      } catch (e) { resolve(null); }
+    });
+    if (!blob) return { blob: file, unsupported: false };
+    return { blob, unsupported: false };
+  } catch (e) {
+    return { blob: file, unsupported: false };
+  } finally {
+    try { if (bitmap && typeof bitmap.close === "function") bitmap.close(); } catch (e) { /* 忽略 */ }
+  }
+}
+
+/** 批量添加图片文件：压缩 → 自动标题 → 上树 + 写入 IndexedDB（刷新后仍能恢复） */
+async function addFiles(files) {
+  const list = Array.from(files || []).filter(isImageLikeFile);
+  if (!list.length) { showToast("请选择图片文件"); return; }
+  let added = 0;
+  let formatHinted = false;
+  for (const f of list) {
+    try {
+      const prepared = await prepareUploadBlob(f);
+      if (!prepared.blob) {
+        if (prepared.unsupported && !formatHinted) {
+          formatHinted = true;
+          showToast(UNSUPPORTED_IMAGE_HINT, 3600);
+        }
+        continue;
+      }
+      const blob = prepared.blob;
       const uid = "u" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       const key = "upload:" + uid;
       const name = f.name || "";
-      const caption = resolveCaption(key, name, photos.length);
-      const url = URL.createObjectURL(f);
+      // 保留用户手动改过的标题；没有则按文件日期生成中文标题
+      const manual = captionOverrides[key];
+      const caption = (typeof manual === "string" && manual.trim())
+        ? manual.trim()
+        : dateCaption(f.lastModified || Date.now());
+      const url = URL.createObjectURL(blob);
       const rec = addPhoto(url, caption, { key, file: name });
       objectUrls.set(rec.id, url);
-      const record = { uid, blob: f, name, caption, createdAt: Date.now() };
-      uploads.set(rec.id, { uid, blob: f, name, caption, createdAt: record.createdAt });
-      idbPutPhoto({ id: uid, blob: f, name, caption, createdAt: record.createdAt })
+      const createdAt = Date.now();
+      const record = { uid, blob, name, caption, createdAt };
+      uploads.set(rec.id, { uid, blob, name, caption, createdAt });
+      idbPutPhoto({ id: uid, blob, name, caption, createdAt: record.createdAt })
         .catch((e) => handlePhotoStorageError(e));
       added++;
-      if (added === 1) showToast("回忆已落在树上 ✦");
     } catch (e) {
       console.warn("添加图片失败", e);
       showToast("这张图片没能读出来，换一张试试", 2800);
     }
   }
-  if (!hasImage) showToast("请选择图片文件");
+  if (added > 0) showToast("已挂上 " + added + " 张照片 ✦", 2400);
 }
 
 els.dropzone.addEventListener("click", () => els.fileInput.click());
@@ -1976,7 +2378,98 @@ els.fileInput.addEventListener("change", (e) => { addFiles(e.target.files); e.ta
 ["dragleave", "drop"].forEach(ev => els.dropzone.addEventListener(ev, (e) => {
   e.preventDefault(); els.dropzone.classList.remove("is-dragging");
 }));
-els.dropzone.addEventListener("drop", (e) => addFiles(e.dataTransfer.files));
+// 面板内的 drop 交给下方 window 监听统一上传，避免同一次拖拽被添加两遍
+
+/* ---- 整页拖拽上传：任意位置拖入图片 → 全屏提示 → 松手上传 ---- */
+let dropOverlay = null;
+let dragDepth = 0;
+function ensureDropOverlay() {
+  if (dropOverlay) return dropOverlay;
+  dropOverlay = document.createElement("div");
+  dropOverlay.className = "xmas-drop-overlay";
+  dropOverlay.setAttribute("aria-hidden", "true");
+  const card = document.createElement("div");
+  card.className = "xmas-drop-overlay__card";
+  const star = document.createElement("span");
+  star.className = "xmas-drop-overlay__star";
+  star.textContent = "✦";
+  const title = document.createElement("b");
+  title.className = "xmas-drop-overlay__title";
+  title.textContent = "松手，把照片挂上树";
+  const sub = document.createElement("span");
+  sub.className = "xmas-drop-overlay__sub";
+  sub.textContent = "支持 JPG / PNG / WebP，一次可以放多张";
+  card.append(star, title, sub);
+  dropOverlay.appendChild(card);
+  document.body.appendChild(dropOverlay);
+  return dropOverlay;
+}
+function hasDraggedFiles(e) {
+  const dt = e && e.dataTransfer;
+  if (!dt) return false;
+  if (dt.types) {
+    for (const t of dt.types) if (t === "Files") return true;
+  }
+  return !!(dt.files && dt.files.length);
+}
+function showDropOverlay() { ensureDropOverlay().classList.add("is-visible"); }
+function hideDropOverlay() {
+  dragDepth = 0;
+  if (dropOverlay) dropOverlay.classList.remove("is-visible");
+}
+window.addEventListener("dragenter", (e) => {
+  if (!hasDraggedFiles(e)) return;
+  e.preventDefault();
+  dragDepth++;
+  showDropOverlay();
+});
+window.addEventListener("dragover", (e) => {
+  if (!hasDraggedFiles(e)) return;
+  e.preventDefault();
+  try { e.dataTransfer.dropEffect = "copy"; } catch (err) { /* 忽略 */ }
+  showDropOverlay();
+});
+window.addEventListener("dragleave", (e) => {
+  if (!hasDraggedFiles(e) && dragDepth === 0) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0 || e.relatedTarget === null) hideDropOverlay();
+});
+window.addEventListener("drop", (e) => {
+  if (!hasDraggedFiles(e) && !dragDepth) return;
+  e.preventDefault();
+  const files = e.dataTransfer ? e.dataTransfer.files : null;
+  hideDropOverlay();
+  if (files && files.length) addFiles(files);
+});
+window.addEventListener("dragend", hideDropOverlay);
+window.addEventListener("blur", hideDropOverlay);
+
+/* ---- 粘贴上传：剪贴板里是图片时直接挂上树（输入框聚焦时不打扰） ---- */
+window.addEventListener("paste", (e) => {
+  const active = document.activeElement;
+  if (active) {
+    const tag = (active.tagName || "").toUpperCase();
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || active.isContentEditable) return;
+  }
+  const cd = e.clipboardData || window.clipboardData;
+  if (!cd) return;
+  const files = [];
+  if (cd.files && cd.files.length) {
+    for (const f of cd.files) files.push(f);
+  }
+  if (!files.length && cd.items) {
+    for (const it of cd.items) {
+      if (it && it.kind === "file") {
+        const f = typeof it.getAsFile === "function" ? it.getAsFile() : null;
+        if (f) files.push(f);
+      }
+    }
+  }
+  const imgs = files.filter(isImageLikeFile);
+  if (!imgs.length) return;
+  e.preventDefault();
+  addFiles(imgs);
+});
 
 /** 通过“文档”批量插入：每行一个图片链接 / data:image / 本地图片路径 */
 els.textAdd.addEventListener("click", () => {
@@ -2594,6 +3087,156 @@ requestAnimationFrame(function idleDraw() {
   requestAnimationFrame(idleDraw);
 });
 
+/* ============================================================
+   十·五、快捷键速查浮层（? 或 H）
+   ============================================================ */
+const SHORTCUT_GROUPS = [
+  {
+    title: "手势",
+    items: [
+      ["握拳", "收拢星光，聚成一棵树"],
+      ["张开", "星光散开，铺满夜空"],
+      ["旋掌", "转动树身"],
+      ["食指", "牵引指尖的星光"],
+      ["OK", "抽一句心愿"],
+      ["比耶", "放一场烟花"],
+      ["点赞", "点亮全场，圣诞老人出发"],
+      ["挥手", "召唤一场流星雨"],
+    ],
+  },
+  {
+    title: "键盘",
+    items: [
+      ["T", "换一套配色"],
+      ["S", "点灯仪式"],
+      ["R", "重置识别"],
+      ["Esc", "关闭弹层 / 收起大图"],
+      ["?", "打开这张速查表"],
+      ["空格", "大图里开关幻灯片"],
+      ["← / →", "大图里翻页"],
+      ["D", "下载当前大图"],
+    ],
+  },
+  {
+    title: "鼠标 / 触屏",
+    items: [
+      ["拖拽", "旋转圣诞树"],
+      ["滚轮", "缩放视角"],
+      ["点照片", "放大查看"],
+    ],
+  },
+];
+
+let shortcutSheet = null;
+let shortcutOpen = false;
+
+function ensureShortcutSheet() {
+  if (shortcutSheet) return shortcutSheet;
+  const sheet = document.createElement("div");
+  sheet.className = "shortcut-sheet";
+  sheet.setAttribute("role", "dialog");
+  sheet.setAttribute("aria-modal", "true");
+  sheet.setAttribute("aria-labelledby", "shortcut-sheet-title");
+  sheet.hidden = true;
+
+  const card = document.createElement("div");
+  card.className = "shortcut-sheet__card";
+
+  const head = document.createElement("div");
+  head.className = "shortcut-sheet__head";
+  const headText = document.createElement("div");
+  const eyebrow = document.createElement("div");
+  eyebrow.className = "shortcut-sheet__eyebrow";
+  eyebrow.textContent = "Quick reference";
+  const title = document.createElement("h2");
+  title.className = "shortcut-sheet__title";
+  title.id = "shortcut-sheet-title";
+  title.textContent = "手势与快捷键速查";
+  headText.append(eyebrow, title);
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "shortcut-sheet__close";
+  closeBtn.setAttribute("aria-label", "关闭速查表");
+  closeBtn.textContent = "×";
+  closeBtn.addEventListener("click", () => closeShortcutSheet());
+  head.append(headText, closeBtn);
+  card.appendChild(head);
+
+  for (const group of SHORTCUT_GROUPS) {
+    const section = document.createElement("div");
+    section.className = "shortcut-sheet__group";
+    const h3 = document.createElement("h3");
+    h3.textContent = group.title;
+    section.appendChild(h3);
+    const ul = document.createElement("ul");
+    ul.className = "shortcut-sheet__list";
+    for (const [key, desc] of group.items) {
+      const li = document.createElement("li");
+      const kbd = document.createElement("kbd");
+      kbd.textContent = key;
+      const span = document.createElement("span");
+      span.textContent = desc;
+      li.append(kbd, span);
+      ul.appendChild(li);
+    }
+    section.appendChild(ul);
+    card.appendChild(section);
+  }
+
+  const foot = document.createElement("p");
+  foot.className = "shortcut-sheet__foot";
+  foot.textContent = "再按一次 ? 或 H 收起";
+  card.appendChild(foot);
+
+  sheet.appendChild(card);
+  sheet.addEventListener("click", (e) => { if (e.target === sheet) closeShortcutSheet(); });
+  document.body.appendChild(sheet);
+  shortcutSheet = sheet;
+  return sheet;
+}
+
+function openShortcutSheet() {
+  if (shortcutOpen) return;
+  const sheet = ensureShortcutSheet();
+  shortcutOpen = true;
+  sheet.hidden = false;
+  pushDialog(sheet, { initialFocus: sheet.querySelector(".shortcut-sheet__close") });
+}
+
+function closeShortcutSheet() {
+  if (!shortcutOpen) return;
+  shortcutOpen = false;
+  const sheet = shortcutSheet;
+  if (sheet) {
+    sheet.hidden = true;
+    popDialog(sheet);
+  }
+}
+
+function isEditableTarget(el) {
+  if (!el) return false;
+  const tag = (el.tagName || "").toUpperCase();
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || !!el.isContentEditable;
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  // 兼容不同键盘布局：Shift+/ 在多数布局是 "?"，个别环境 key 仍为 "/"
+  const isQuestion = e.key === "?" || (e.key === "/" && e.shiftKey) || (e.code === "Slash" && e.shiftKey);
+  if (!(isQuestion || e.key === "h" || e.key === "H")) return;
+  if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return;
+  if (shortcutOpen) {
+    e.preventDefault();
+    closeShortcutSheet();
+    return;
+  }
+  pruneDialogs();
+  if (openDialogs.length > 0) return;      // 请帖 / 大图 / 回忆面板 / 题字等弹层打开时不叠加
+  if (learnConfig.previewMode) return;     // 净屏观赏时不打扰
+  e.preventDefault();
+  openShortcutSheet();
+});
+
 // 键盘快捷：Esc 关闭大图 / 面板，T 切换配色
 document.addEventListener("keydown", (e) => {
   if (e.key === "t" || e.key === "T" || e.key === "s" || e.key === "S") {
@@ -2605,7 +3248,8 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key !== "Escape") return;
   pruneDialogs();
-  if (els.dedicationEditor.classList.contains("is-open")) closeDedicationEditor();
+  if (shortcutOpen) closeShortcutSheet();
+  else if (els.dedicationEditor.classList.contains("is-open")) closeDedicationEditor();
   else if (viewerState.open) closeViewer();
   else if (els.memoryPanel.classList.contains("is-open")) closeMemory();
   else if (els.welcomeCard && els.welcomeCard.classList.contains("is-visible")) dismissWelcome(true);

@@ -6,6 +6,14 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(repoRoot, rel), "utf8");
+const exists = (rel) => fs.existsSync(path.join(repoRoot, rel));
+
+/** 读取必需文件；缺失时给出指向并行产物/具体文件的清晰失败信息 */
+function readRequired(rel, hint) {
+  const abs = path.join(repoRoot, rel);
+  expect(fs.existsSync(abs), `缺少 ${rel}${hint ? `（${hint}）` : ""}`).toBe(true);
+  return fs.readFileSync(abs, "utf8");
+}
 
 /** 取出所有指定标签（粗粒度正则，足够覆盖手写 HTML） */
 function tags(html, name) {
@@ -152,5 +160,220 @@ describe("静态资源完整性", () => {
   it("favicon.svg 与 robots.txt 存在", () => {
     expect(fs.existsSync(path.join(repoRoot, "favicon.svg")), "缺少 favicon.svg").toBe(true);
     expect(fs.existsSync(path.join(repoRoot, "robots.txt")), "缺少 robots.txt").toBe(true);
+  });
+});
+
+describe("PWA 清单 manifest.webmanifest", () => {
+  it("是合法 JSON，字段满足安装契约，且 start_url / scope 子路径安全", () => {
+    const text = readRequired("manifest.webmanifest", "PWA 清单尚未产出");
+    let m;
+    try {
+      m = JSON.parse(text);
+    } catch (e) {
+      throw new Error(`manifest.webmanifest 不是合法 JSON: ${e && e.message ? e.message : e}`);
+    }
+    expect(m && typeof m === "object" && !Array.isArray(m), "manifest 应为 JSON 对象").toBe(true);
+
+    for (const key of ["name", "short_name", "start_url", "display", "background_color", "theme_color"]) {
+      expect(
+        typeof m[key] === "string" && m[key].trim().length > 0,
+        `manifest.${key} 应为非空字符串，实际 ${JSON.stringify(m[key])}`
+      ).toBe(true);
+    }
+    expect(m.display, "display 应为 standalone").toBe("standalone");
+
+    // 子路径部署安全：start_url / scope 不能以 / 开头
+    expect(String(m.start_url).startsWith("/"), `start_url 不能以 / 开头: ${m.start_url}`).toBe(false);
+    expect(typeof m.scope === "string" && m.scope.length > 0, "manifest 应声明 scope").toBe(true);
+    expect(String(m.scope).startsWith("/"), `scope 不能以 / 开头: ${m.scope}`).toBe(false);
+
+    expect(Array.isArray(m.icons), "manifest.icons 应为数组").toBe(true);
+    const sizesOf = (icon) => String((icon && icon.sizes) || "").trim();
+    const hasSize = (want) => m.icons.some((icon) => sizesOf(icon).split(/\s+/).includes(want));
+    expect(hasSize("192x192"), `icons 应包含 192x192 图标: ${JSON.stringify(m.icons)}`).toBe(true);
+    expect(hasSize("512x512"), `icons 应包含 512x512 图标: ${JSON.stringify(m.icons)}`).toBe(true);
+
+    // 每个图标的 src 文件都应真实存在（相对 manifest 所在目录，即仓库根）
+    const missing = [];
+    for (const icon of m.icons) {
+      const src = String((icon && icon.src) || "");
+      if (!src) {
+        missing.push("(空 src)");
+        continue;
+      }
+      const rel = src.replace(/^\.\//, "").replace(/^\//, "");
+      if (!exists(rel)) missing.push(`${src} -> ${rel}`);
+    }
+    expect(missing, `manifest.icons 引用的文件不存在: ${missing.join(", ")}`).toEqual([]);
+  });
+});
+
+describe("Service Worker sw.js 契约", () => {
+  // 延迟读取：sw.js 缺失时只让本组用例失败，不影响同文件其它用例收集
+  const swText = () => readRequired("sw.js", "Service Worker 尚未产出");
+
+  it("注册 install / activate / fetch 监听", () => {
+    const sw = swText();
+    for (const ev of ["install", "activate", "fetch"]) {
+      expect(sw, `sw.js 缺少 addEventListener("${ev}")`).toMatch(
+        new RegExp(`addEventListener\\(\\s*["']${ev}["']`)
+      );
+    }
+  });
+
+  it("PRECACHE 中的 ./ 资源均在磁盘存在，且不含 wasm / task / photos 图片", () => {
+    const sw = swText();
+    const m = /PRECACHE\s*=\s*\[([\s\S]*?)\]/.exec(sw);
+    expect(m, "sw.js 中应存在 PRECACHE 数组").toBeTruthy();
+    const items = [...m[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map((x) => x[1]);
+    const local = items.filter((p) => p.startsWith("./"));
+    expect(local.length, "PRECACHE 应包含若干 ./ 相对路径").toBeGreaterThan(0);
+
+    // 禁止 wasm / task 二进制
+    const forbiddenBinary = items.filter((p) => /\.(?:wasm|task)(?:\?|$)/i.test(p));
+    expect(
+      forbiddenBinary,
+      `PRECACHE 不应预缓存 wasm / task 资源: ${forbiddenBinary.join(", ")}`
+    ).toEqual([]);
+
+    // photos/ 下不得预缓存任何图片文件
+    const photoImages = items.filter((p) => /(?:^|\/)photos\/[^?#]*\.(?:png|jpe?g|webp|gif|avif|bmp)(?:\?|#|$)/i.test(p));
+    expect(
+      photoImages,
+      `PRECACHE 不应预缓存 photos/ 下的图片: ${photoImages.join(", ")}`
+    ).toEqual([]);
+
+    // photos/ 下若保留条目，只允许指向小体积清单 photos/photos.json（体积小，利于离线展示相册列表）
+    const otherPhotos = items.filter((p) => {
+      const clean = p.split(/[?#]/)[0].replace(/^\.\//, "").replace(/^\//, "");
+      return /(?:^|\/)photos\//i.test(clean) && clean !== "photos/photos.json";
+    });
+    expect(
+      otherPhotos,
+      `PRECACHE 中 photos/ 只允许 ./photos/photos.json，其它 photos/ 资源不得预缓存: ${otherPhotos.join(", ")}`
+    ).toEqual([]);
+
+    const missing = local.filter((p) => {
+      const clean = p.split(/[?#]/)[0];
+      if (clean === "./" || clean === "./index.html" || clean === ".") return false;
+      return !exists(clean.replace(/^\.\//, ""));
+    });
+    expect(missing, `PRECACHE 中这些文件在磁盘不存在: ${missing.join(", ")}`).toEqual([]);
+  });
+
+  it("fetch 处理器不拦截 /api/：遇到 /api/ 直接 return 放行", () => {
+    const sw = swText();
+    // 去掉注释，避免注释里提到的 /api/ 让断言假通过
+    const code = sw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+    const fetchPos = code.search(/addEventListener\(\s*["']fetch["']/);
+    expect(fetchPos, "sw.js 应有 fetch 监听").toBeGreaterThan(-1);
+    const fetchBody = code.slice(fetchPos);
+    const firstRespondWith = fetchBody.indexOf("respondWith");
+    expect(firstRespondWith, "fetch 处理器应有 respondWith 调用").toBeGreaterThan(-1);
+    // respondWith 之前的所有早退守卫
+    const guardRegion = fetchBody.slice(0, firstRespondWith);
+
+    let ok = false;
+    // 形式 A：守卫里直接判断 /api/ 后 return
+    if (/["'`]\/api\/["'`][\s\S]{0,200}?\breturn\b/.test(guardRegion)) ok = true;
+    // 形式 B：守卫调用辅助函数（如 isApiRequest(url)），该函数体内判断 /api/ 并 return true
+    if (!ok) {
+      const called = new Set([...guardRegion.matchAll(/\b([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]));
+      for (const name of called) {
+        const defRe = new RegExp(`(?:function\\s+${name}\\b|(?:const|let|var)\\s+${name}\\s*=)[\\s\\S]{0,800}?\\n\\}`);
+        const def = defRe.exec(code);
+        if (def && /["'`]\/api\/["'`]/.test(def[0]) && /\breturn\s+true\b/.test(def[0])) {
+          ok = true;
+          break;
+        }
+      }
+    }
+    expect(
+      ok,
+      "fetch 处理器应在 respondWith 之前对 /api/ 请求直接 return 放行（不缓存、不拦截）"
+    ).toBe(true);
+  });
+});
+
+describe("PWA 接入契约（index.html）", () => {
+  const html = read("index.html");
+
+  it("声明 manifest / apple-touch-icon / apple-mobile-web-app-capable", () => {
+    expect(html, "缺少 <link rel=\"manifest\">").toMatch(/rel\s*=\s*["'][^"']*\bmanifest\b[^"']*["']/i);
+    expect(html, "缺少 <link rel=\"apple-touch-icon\">").toMatch(
+      /rel\s*=\s*["'][^"']*\bapple-touch-icon\b[^"']*["']/i
+    );
+    expect(html, "缺少 meta[name=\"apple-mobile-web-app-capable\"]").toMatch(
+      /name\s*=\s*["']apple-mobile-web-app-capable["']/i
+    );
+  });
+
+  it("注册 Service Worker，并带 #btn-install 与 maker.html 入口", () => {
+    expect(html, "缺少 navigator.serviceWorker.register").toMatch(/navigator\.serviceWorker\.register/);
+    expect(html, "缺少 id=\"btn-install\"").toMatch(/\bid\s*=\s*["']btn-install["']/);
+    expect(html, "缺少指向 ./maker.html 的链接").toMatch(/href\s*=\s*["']\.\/maker\.html["']/);
+  });
+});
+
+describe("PWA 离线页与图标", () => {
+  it("offline.html 存在且 lang=\"zh-CN\"", () => {
+    const html = readRequired("offline.html", "离线回退页尚未产出");
+    expect(html, "offline.html 应声明 lang=\"zh-CN\"").toMatch(/<html\b[^>]*\blang\s*=\s*["']zh-CN["']/i);
+  });
+
+  it("icons/ 三个 PNG 存在、魔数正确、IHDR 尺寸分别为 192 / 512 / 512", () => {
+    const specs = [
+      ["icons/icon-192.png", 192, 192],
+      ["icons/icon-512.png", 512, 512],
+      ["icons/maskable-512.png", 512, 512],
+    ];
+    const problems = [];
+    for (const [rel, w, h] of specs) {
+      const abs = path.join(repoRoot, rel);
+      if (!fs.existsSync(abs)) {
+        problems.push(`${rel} 不存在`);
+        continue;
+      }
+      const buf = fs.readFileSync(abs);
+      if (buf.length < 24) {
+        problems.push(`${rel} 文件过短（${buf.length} 字节）`);
+        continue;
+      }
+      const magic = buf.subarray(0, 8).toString("hex");
+      if (magic !== "89504e470d0a1a0a") {
+        problems.push(`${rel} PNG 魔数错误: ${magic}`);
+        continue;
+      }
+      const bw = buf.readUInt32BE(16);
+      const bh = buf.readUInt32BE(20);
+      if (bw !== w || bh !== h) problems.push(`${rel} 尺寸应为 ${w}x${h}，实际 ${bw}x${bh}`);
+    }
+    expect(problems, problems.join("；")).toEqual([]);
+  });
+});
+
+describe("礼物制作器 maker.* 契约", () => {
+  it("maker.html 存在且包含 theme 选择与 to / from / msg 输入", () => {
+    const html = readRequired("maker.html", "礼物制作器页面尚未产出");
+    expect(html, "maker.html 应包含 theme 相关表单/参数").toMatch(/theme/i);
+    expect(html, "maker.html 应包含 to 输入").toMatch(/\b(?:name|id)\s*=\s*["'](?:to|gift-to|maker-to)["']/i);
+    expect(html, "maker.html 应包含 from 输入").toMatch(/\b(?:name|id)\s*=\s*["'](?:from|gift-from|maker-from)["']/i);
+    expect(html, "maker.html 应包含 msg 输入").toMatch(/\b(?:name|id)\s*=\s*["'](?:msg|message|gift-msg|maker-msg)["']/i);
+  });
+
+  it("maker.js 与 maker.css 存在", () => {
+    expect(fs.existsSync(path.join(repoRoot, "maker.js")), "缺少 maker.js（礼物制作器脚本）").toBe(true);
+    expect(fs.existsSync(path.join(repoRoot, "maker.css")), "缺少 maker.css（礼物制作器样式）").toBe(true);
+  });
+});
+
+describe("main.js 主题与动态分辨率标记", () => {
+  it("支持 ?theme= URL 参数解析与 quality.scale", () => {
+    const mainJs = read("main.js");
+    const themeOk =
+      /\.get\(\s*["']theme["']\s*\)/.test(mainJs) ||
+      (/URLSearchParams/.test(mainJs) && /["']theme["']/.test(mainJs));
+    expect(themeOk, "main.js 应解析 ?theme= URL 参数（URLSearchParams + theme）").toBe(true);
+    expect(mainJs, "main.js 应包含 quality.scale 动态分辨率缩放").toMatch(/quality\.scale\b/);
   });
 });

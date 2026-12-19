@@ -1698,6 +1698,7 @@ const quality = {
   tier: 0,
   particles: 0,
   dpr: 1,
+  scale: 1,            // 动态渲染比例：掉帧时先降它（无感），降到下限还慢才降档
   fps: 0,
   auto: true,          // 是否还在由看门狗自动降档
   get name() { return QUALITY_TIERS[this.tier].name; },
@@ -1708,16 +1709,20 @@ const quality = {
  * 高分屏按 DPR 2 全量渲染是 500 万像素以上，柔光粒子 + 多趟 bloom + 后处理
  * 直接压垮填充率；这里把绘制缓冲钳在约 260 万像素（1080p 量级），
  * 视觉上几乎无差，GPU 像素工作量却能降一半以上。
+ * 再乘上动态渲染比例 quality.scale（1 → 0.72），让看门狗在牺牲粒子 / bloom
+ * 之前先把分辨率往下收一点。
  */
 const PIXEL_BUDGET = 2.6e6;
 function budgetDpr(t) {
   const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
   const cap = Math.sqrt(PIXEL_BUDGET / (w * h));
-  return Math.max(0.7, Math.min(window.devicePixelRatio || 1, t.dpr, cap));
+  const base = Math.max(0.7, Math.min(window.devicePixelRatio || 1, t.dpr, cap));
+  return Math.max(0.5, base * (quality.scale || 1));
 }
 
-/** 把 quality.dpr 同步到渲染器与所有按 DPR 缩放的 uniform（点精灵尺寸等） */
+/** 按当前档位 / 窗口尺寸 / 渲染比例重算 quality.dpr，并同步到渲染器与所有按 DPR 缩放的 uniform */
 function applyDpr() {
+  quality.dpr = budgetDpr(QUALITY_TIERS[quality.tier]);
   if (renderer) renderer.setPixelRatio(quality.dpr);
   if (treeUniforms) treeUniforms.uDpr.value = quality.dpr;
   if (snowUniforms) snowUniforms.uDpr.value = quality.dpr;
@@ -1733,6 +1738,7 @@ function applyDpr() {
   const pinned = pinnedTier();
   quality.tier = pinned ?? pickInitialTier();
   quality.auto = pinned === null;
+  quality.scale = 1;
   const t = QUALITY_TIERS[quality.tier];
   quality.particles = t.particles;
   quality.dpr = budgetDpr(t);
@@ -1750,7 +1756,7 @@ function stepDownQuality() {
   quality.tier++;
   const t = QUALITY_TIERS[quality.tier];
   quality.particles = t.particles;
-  quality.dpr = budgetDpr(t);
+  quality.scale = 1;              // 降档后重新从满分辨率开始，必要时看门狗再往下收
   applyDpr();
   if (treePoints) treePoints.geometry.setDrawRange(0, quality.particles);
   // MSAA 采样数是渲染目标创建期属性：改完要 dispose 让下一帧按新采样数重建
@@ -1764,9 +1770,12 @@ function stepDownQuality() {
 }
 
 /**
- * 帧率看门狗：每 2 秒统计一次平均帧率，连续两个窗口低于 42fps 就降一档。
+ * 帧率看门狗：每 2 秒统计一次平均帧率，连续两个窗口低于 42fps 才动手。
+ * 两级策略：先把渲染比例按 14% 一档往下收（1 → 0.86 → 0.72，几乎看不出来），
+ * 收到 0.72 还慢才降画质档（减粒子 / 关 bloom / 关 MSAA）。
  * 只降不升 —— 升回去容易在临界点来回抖动，反而比稳定在低档更难受。
  */
+const RES_MIN = 0.72;
 const watchdog = { frames: 0, elapsed: 0, slowWindows: 0 };
 function feedWatchdog(dt) {
   if (!quality.auto) return;
@@ -1777,7 +1786,13 @@ function feedWatchdog(dt) {
   watchdog.frames = 0;
   watchdog.elapsed = 0;
   if (quality.fps < 42) {
-    if (++watchdog.slowWindows >= 2 && stepDownQuality()) {
+    if (++watchdog.slowWindows < 2) return;
+    if (quality.scale > RES_MIN + 0.001) {
+      quality.scale = Math.max(RES_MIN, quality.scale - 0.14);
+      applyDpr();
+      watchdog.slowWindows = 0;
+      console.info(`[quality] 帧率 ${quality.fps.toFixed(0)}fps，渲染分辨率降到 ${(quality.scale * 100).toFixed(0)}%`);
+    } else if (stepDownQuality()) {
       watchdog.slowWindows = 0;
       console.info(`[quality] 帧率 ${quality.fps.toFixed(0)}fps，自动降到 ${quality.name} 档`);
     }
@@ -1928,20 +1943,60 @@ const THEMES = [
 ];
 let themeIndex = 0;
 try {
-  const saved = localStorage.getItem("xmas-theme");
-  const i = THEMES.findIndex((t) => t.key === saved);
-  if (i >= 0) themeIndex = i;   // 记住上次选的配色
+  // 分享链接 / 礼物制作器可以用 ?theme=gold|midnight|classic|rose 指定配色，优先级高于本地记住的
+  const qTheme = new URLSearchParams(location.search).get("theme");
+  const qi = qTheme ? THEMES.findIndex((t) => t.key === qTheme) : -1;
+  if (qi >= 0) {
+    themeIndex = qi;
+  } else {
+    const saved = localStorage.getItem("xmas-theme");
+    const i = THEMES.findIndex((t) => t.key === saved);
+    if (i >= 0) themeIndex = i;   // 记住上次选的配色
+  }
 } catch (e) { /* 忽略 */ }
-const theme = () => THEMES[themeIndex];
+
+/* ---- 主题转场：换主题时把所有颜色在 0.9 秒内插值过去，而不是硬切 ----
+   四套主题结构完全同构（颜色全是 0xRRGGBB 整数、balls 是 [色, 权重]），
+   所以可以逐字段混色：theme() 在转场期间返回插值出来的中间主题，
+   所有按 theme() 取色的 paint* 函数不用改一行就自动跟着渐变。 */
+let themeBlend = null;   // { from, to, mix, k }
+const cloneTheme = (T) => JSON.parse(JSON.stringify(T));
+function mixHex(a, b, k) {
+  if (a === b) return a;
+  const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+  const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+  return (Math.round(ar + (br - ar) * k) << 16) | (Math.round(ag + (bg - ag) * k) << 8) | Math.round(ab + (bb - ab) * k);
+}
+/** 把 a→b 按 k 插值写进 o（o 是预分配的、与主题同构的对象） */
+function mixThemeInto(o, a, b, k) {
+  o.key = b.key; o.name = b.name;
+  o.bg = mixHex(a.bg, b.bg, k);
+  o.pool = mixHex(a.pool, b.pool, k);
+  o.metal = mixHex(a.metal, b.metal, k);
+  o.snow = mixHex(a.snow, b.snow, k);
+  for (let i = 0; i < o.ramp.length; i++) o.ramp[i] = mixHex(a.ramp[i], b.ramp[i], k);
+  for (let i = 0; i < o.rings.length; i++) o.rings[i] = mixHex(a.rings[i], b.rings[i], k);
+  for (let i = 0; i < o.gifts.length; i++) o.gifts[i] = mixHex(a.gifts[i], b.gifts[i], k);
+  for (let i = 0; i < o.cane.length; i++) o.cane[i] = mixHex(a.cane[i], b.cane[i], k);
+  for (let i = 0; i < o.lights.length; i++) o.lights[i] = mixHex(a.lights[i], b.lights[i], k);
+  for (let i = 0; i < o.pattern.length; i++) o.pattern[i] = mixHex(a.pattern[i], b.pattern[i], k);
+  for (let i = 0; i < o.firework.length; i++) o.firework[i] = mixHex(a.firework[i], b.firework[i], k);
+  for (let i = 0; i < o.balls.length; i++) o.balls[i][0] = mixHex(a.balls[i][0], b.balls[i][0], k);
+  for (const key in o.sky) o.sky[key] = mixHex(a.sky[key], b.sky[key], k);
+  for (const key in o.star) o.star[key] = mixHex(a.star[key], b.star[key], k);
+  return o;
+}
+const theme = () => (themeBlend ? themeBlend.mix : THEMES[themeIndex]);
 
 // 换主题时需要就地重算颜色的几处（构建时存下来）
 let treeColorsArr = null, treeColorAttr = null, treeTs = null, treeKinds = null;
 let foliageColorsArr = null, foliageColorAttr = null, foliageTs = null;
 let ringMats = [], poolMat = null, starMat = null;
 
-function treeColor(t) {
+const _tc = new THREE.Color(), _tc2 = new THREE.Color();
+function treeColor(t, out = _tc) {
   const r = theme().ramp;
-  const c = new THREE.Color(), d = new THREE.Color();
+  const c = out, d = _tc2;
   if (t < 0.28) c.setHex(r[0]).lerp(d.setHex(r[1]), smoothstep(0, 0.28, t));
   else if (t < 0.55) c.setHex(r[1]).lerp(d.setHex(r[2]), smoothstep(0.28, 0.55, t));
   else if (t < 0.82) c.setHex(r[2]).lerp(d.setHex(r[3]), smoothstep(0.55, 0.82, t));
@@ -1999,9 +2054,17 @@ function paintOrnaments(pulseFn) {
   for (const m of dirty) if (m.instanceColor) m.instanceColor.needsUpdate = true;
 }
 
-function applyTheme(index) {
-  themeIndex = ((index % THEMES.length) + THEMES.length) % THEMES.length;
-  const T = theme();
+/** 两张按主题重绘的贴图（拐杖糖 / 彩绘球）缓存起来：来回切主题不必重复画 canvas */
+const _themeTexCache = new Map();
+function themeTexture(kind, T, make) {
+  const key = kind + ":" + T.key;
+  let tex = _themeTexCache.get(key);
+  if (!tex) { tex = make(T); _themeTexCache.set(key, tex); }
+  return tex;
+}
+
+/** 按一份主题（可能是转场中的插值主题）把所有颜色刷一遍 */
+function paintThemeColors(T) {
   if (ribbonUniforms) {
     ribbonUniforms.uC0.value.setHex(T.ramp[0]);
     ribbonUniforms.uC1.value.setHex(T.ramp[1]);
@@ -2023,11 +2086,9 @@ function applyTheme(index) {
   if (heartAura) heartAura.material.color.setHex(T.star.aura);
   paintOrnaments(null);
   if (ornaments) {
-    ornaments.caneMat.map = caneTexture(T);
     ornaments.capMat.color.setHex(T.metal);
     ornaments.ribbonMat.color.setHex(T.metal);
     ornaments.ribbonMat.sheenColor.setHex(T.metal);
-    ornaments.patternMat.map = baublePatternTexture(T);
     if (ornaments.threadMat) ornaments.threadMat.color.setHex(T.metal);
   }
   paintSky(T);
@@ -2038,6 +2099,28 @@ function applyTheme(index) {
   if (scene) {
     scene.background.setHex(T.bg);
     if (scene.fog) scene.fog.color.setHex(T.bg);
+  }
+}
+
+const THEME_FADE_DUR = 0.9;
+function applyTheme(index, opts = {}) {
+  const next = ((index % THEMES.length) + THEMES.length) % THEMES.length;
+  const prevT = theme();          // 若上一轮转场还没走完，从当前插值出来的中间态接着走
+  const instant = !!opts.instant || REDUCED_MOTION || !booted || next === themeIndex;
+  themeIndex = next;
+  const T = THEMES[themeIndex];
+  // 贴图没法插值：立刻换成新主题的那两张
+  if (ornaments) {
+    ornaments.caneMat.map = themeTexture("cane", T, caneTexture);
+    ornaments.patternMat.map = themeTexture("pattern", T, baublePatternTexture);
+  }
+  if (instant) {
+    themeBlend = null;
+    paintThemeColors(T);
+  } else {
+    themeBlend = { from: cloneTheme(prevT), to: T, mix: cloneTheme(T), k: 0 };
+    mixThemeInto(themeBlend.mix, themeBlend.from, T, 0);
+    paintThemeColors(themeBlend.mix);
   }
   try { localStorage.setItem("xmas-theme", T.key); } catch (e) { /* 忽略 */ }
   bus.emit("theme:changed", T);
@@ -3451,7 +3534,7 @@ const PHOTO_LAYER = 1;
 let sceneRT = null;
 let bloomA = null, bloomB = null, bloomC = null, bloomD = null;   // 半分辨率 / 四分之一分辨率
 let fsScene = null, fsCamera = null, fsQuad = null;
-let matBright = null, matBlur = null, matComposite = null;
+let matBright = null, matBlur = null, matComposite = null, matOverlay = null;
 const _fsSize = new THREE.Vector2();
 
 /**
@@ -3634,9 +3717,20 @@ const COMPOSITE_FRAG = `
   }
 `;
 
+// 照片层之后叠一层极轻的胶片颗粒：让照片和场景共享同一种颗粒质感，不再像贴上去的
+const OVERLAY_FRAG = `
+  uniform float uTime;
+  uniform float uGrain;
+  varying vec2 vUv;
+  float ohash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+  void main() {
+    float n = ohash(gl_FragCoord.xy + floor(uTime * 24.0) * 17.0) - 0.5;
+    gl_FragColor = vec4(vec3(n > 0.0 ? 1.0 : 0.0), abs(n) * uGrain);
+  }
+`;
+
 function buildComposite() {
-  if (!canUseLinearTarget()) return false;
-  const rt = (extra) => new THREE.WebGLRenderTarget(4, 4, {
+  if (!canUseLinearTarget()) return false;  const rt = (extra) => new THREE.WebGLRenderTarget(4, 4, {
     type: THREE.HalfFloatType,   // 线性、高动态范围，累加不提前裁切
     colorSpace: THREE.LinearSRGBColorSpace,
     depthBuffer: false,
@@ -3678,6 +3772,9 @@ function buildComposite() {
     uFxaa: { value: 0 },
     uTexel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) },
   }, true);
+  matOverlay = pass(OVERLAY_FRAG, { uTime: { value: 0 }, uGrain: { value: 0.03 } });
+  matOverlay.transparent = true;
+  matOverlay.blending = THREE.NormalBlending;
   return true;
 }
 
@@ -3761,7 +3858,7 @@ function renderFrame() {
   // 低档位关掉色差与颗粒，省两次采样与一次噪声
   const postFx = quality.tier < 2;
   matComposite.uniforms.uAberration.value = postFx ? 0.0018 : 0;
-  matComposite.uniforms.uGrain.value = postFx ? 0.024 : 0;
+  matComposite.uniforms.uGrain.value = postFx ? 0.016 : 0;
   matComposite.uniforms.uVignette.value = postFx ? 0.34 : 0.26;
   // 低档位 sceneRT 没有 MSAA：用 FXAA 在合成里补一层抗锯齿
   matComposite.uniforms.uFxaa.value = postFx ? 0 : 1;
@@ -3783,6 +3880,12 @@ function renderFrame() {
   renderer.render(scene, camera);
   if (PERF_ON) perfMark("pass:photos", _p2);
   camera.layers.set(0);
+  // ⑤ 颗粒叠加：给照片层也盖一层和场景同频的胶片颗粒（autoClear 仍是 false，不会清屏）
+  if (matOverlay) {
+    matOverlay.uniforms.uTime.value = elapsed;
+    matOverlay.uniforms.uGrain.value = postFx ? 0.03 : 0.02;
+    renderPass(matOverlay, null);
+  }
   scene.background = bg;
   renderer.autoClear = true;
 }
@@ -4393,6 +4496,14 @@ function animate() {
   ribbonUniforms.uSpread.value = spreadCur;
   snowUniforms.uTime.value = time;
   snowUniforms.uFade.value = sceneFade;
+  // 主题转场：换主题时把所有颜色在 THEME_FADE_DUR 内平滑插值过去（而不是硬切）
+  if (themeBlend) {
+    themeBlend.k = Math.min(1, themeBlend.k + dt / THEME_FADE_DUR);
+    const e = smoothstep(0, 1, themeBlend.k);
+    mixThemeInto(themeBlend.mix, themeBlend.from, themeBlend.to, e);
+    paintThemeColors(themeBlend.mix);
+    if (themeBlend.k >= 1) themeBlend = null;
+  }
   updateSky(dt, time, sceneFade);
   updateYard(time);
   updateSanta(dt, time, sceneFade);
@@ -4636,6 +4747,37 @@ function tryStart() {
   if (bootLog) console.log(bootLog);
 }
 
+/**
+ * WebGL 上下文丢失 / 恢复（手机切后台被系统回收显存、GPU 驱动重置时常见）。
+ * 不 preventDefault 的话浏览器不会尝试恢复；这里阻止默认行为并显示一条轻提示，
+ * 恢复后 Three.js 会自动重建着色器 / 纹理 / 缓冲，我们只需要把提示收起来。
+ * 提示用内联样式创建，不依赖 styles.css，也不影响正常路径。
+ */
+function installContextGuard(canvas) {
+  let tip = null;
+  const show = (text) => {
+    if (!tip) {
+      tip = document.createElement("div");
+      tip.id = "xmas-gl-tip";
+      tip.setAttribute("role", "status");
+      tip.style.cssText = "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9500;padding:14px 22px;border-radius:12px;background:rgba(8,14,22,.86);border:1px solid rgba(240,214,160,.4);color:#f6ecd8;font-size:14px;letter-spacing:.06em;pointer-events:none;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:opacity .3s ease";
+      document.body.appendChild(tip);
+    }
+    tip.textContent = text;
+    tip.style.opacity = "1";
+  };
+  const hide = () => { if (tip) tip.style.opacity = "0"; };
+  canvas.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault();
+    window.__xmasContextLost = true;
+    show("图形上下文丢失，正在恢复…");
+  }, false);
+  canvas.addEventListener("webglcontextrestored", () => {
+    window.__xmasContextLost = false;
+    hide();
+  }, false);
+}
+
 function buildScene() {
   if (booted) return;
   booted = true;
@@ -4650,6 +4792,7 @@ function buildScene() {
   });
   renderer.setPixelRatio(quality.dpr);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
+  installContextGuard(renderer.domElement);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
@@ -4709,7 +4852,6 @@ function buildScene() {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       // 窗口尺寸变了，像素预算对应的 DPR 也要重算（横竖屏切换时尤其明显）
-      quality.dpr = budgetDpr(QUALITY_TIERS[quality.tier]);
       applyDpr();
       renderer.setSize(window.innerWidth, window.innerHeight, false);
       applyFit(false);
@@ -4718,7 +4860,7 @@ function buildScene() {
 
   bindPhotoPicking();
 
-  bootLog = `✅ 螺旋发光粒子场景就绪（画质 ${quality.name} · ${quality.particles} 粒子 · DPR ${quality.dpr.toFixed(2)} · ${linear ? "线性累加合成" : "直接渲染"}）`;
+  bootLog = `✅ 螺旋发光粒子场景就绪（画质 ${quality.name} · ${quality.particles} 粒子 · DPR ${quality.dpr.toFixed(2)} × 渲染比例 ${(quality.scale * 100).toFixed(0)}% · ${linear ? "线性累加合成" : "直接渲染"}）`;
   if (PERF_ON) window.__xmas = { camera, controls, scene, renderer, triggerMeteorShower, startShow, quality, launchSleigh, launchFireworks, santa, reveal, playEntrance };
   // 贺卡导出：同步渲染一帧后立刻取像素。同一任务内浏览器还没合成，绘制缓冲仍在，
   // 所以不需要 preserveDrawingBuffer（常驻开启会拖慢每帧的交换）。

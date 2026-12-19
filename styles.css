@@ -4288,3 +4288,61 @@ textarea:focus {
 
   .intro__legend { display: none; }
 }
+
+/* ============================================================
+   PWA：安装到桌面 / 礼物制作器入口 / 独立窗口安全区
+   ============================================================ */
+.top-link,
+.btn-install {
+  min-width: 40px;
+  min-height: 40px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.top-link {
+  color: var(--ivory-soft);
+}
+
+.top-link:hover {
+  color: var(--gold-bright);
+}
+
+.btn-install {
+  color: var(--gold-bright);
+  background: rgba(255, 224, 160, 0.08);
+}
+
+.btn-install:hover {
+  background: rgba(255, 224, 160, 0.15);
+}
+
+/* 安装按钮只在 beforeinstallprompt 触发后才去掉 hidden */
+.btn-install[hidden] {
+  display: none !important;
+}
+
+/* 手机端工具条新增两个入口：收紧分隔线间距，390px 宽度下仍能一行放下 */
+@media (max-width: 720px) {
+  .top-actions .action-rule {
+    margin: 0 1px;
+  }
+}
+
+@media (max-width: 380px) {
+  .top-link,
+  .btn-install {
+    width: 36px;
+    min-width: 36px;
+  }
+}
+
+/* 独立窗口（已安装到桌面）运行时：请帖避开刘海与底部手势条 */
+@media (display-mode: standalone) {
+  .intro {
+    padding-top: max(24px, env(safe-area-inset-top));
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+  }
+}

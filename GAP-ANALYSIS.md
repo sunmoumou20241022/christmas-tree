@@ -248,6 +248,32 @@
 | 次级运动 | ✅ | 挂饰微风摆动、待机镜头呼吸漂移、手势吸引子；主题换色仍是瞬时切换（未做颜色插值转场） |
 | 测试与 CI | ✅ | Vitest 18 项 + Playwright 3 项 + GitHub Actions（unit / e2e） |
 
-### P2（本轮未做，留作后续）
+### P2（第二轮的进展见第十节）
 
-Vite / esbuild 打包与内容哈希、MediaPipe Worker 化、照片合批、模块拆分、PWA、glTF 资产、bloom mip + DOF + LUT、礼物制作器。其中构建化会改变 GitHub Pages 的部署形态（当前从 main 根目录直接托管、零构建），需要单独立项。
+Vite / esbuild 打包与内容哈希、MediaPipe Worker 化、照片合批、模块拆分、glTF 资产、bloom mip + DOF + LUT 仍留作后续；PWA、礼物制作器、主题转场、动态分辨率、照片工作流增强已在第二轮完成。其中构建化会改变 GitHub Pages 的部署形态（当前从 main 根目录直接托管、零构建），需要单独立项。
+
+---
+
+## 十、第二轮进展（2026-12-19，P2 级体验补完）
+
+详细实现与实测数据见 `OPTIMIZATION.md` 第二十一节。状态：✅ 已完成 / ◐ 部分完成 / ⬜ 仍留后续。
+
+| 方向 | 状态 | 说明 |
+| --- | --- | --- |
+| PWA（可安装 + 离线） | ✅ | `manifest.webmanifest` + 3 个自绘 PNG 图标（`scripts/gen-icons.mjs` 零依赖生成）+ `sw.js`（25 项预缓存、导航离线回退、图片缓存优先、SWR、不拦截 wasm/task/api）+ `offline.html` + `#btn-install` + 安装/独立窗口安全区样式；服务端 `sw.js` no-cache + `Service-Worker-Allowed` |
+| 礼物制作器 | ✅ | `maker.html / maker.js / maker.css`：表单 + 四主题色卡 + 实时请帖预览 + 专属链接生成 + 复制 / 草稿 / 重置，与主站 `?theme=&to=&from=&msg=` 完全对接 |
+| 主题转场 | ✅ | 换主题 0.9 秒逐字段颜色插值（`themeBlend` + `paintThemeColors`），贴图按主题缓存；`?theme=` 链接自带主题；`prefers-reduced-motion` 下瞬时切换 |
+| 动态分辨率 | ✅ | `quality.scale` 1 → 0.86 → 0.72 先降渲染比例，再降画质档；`applyDpr()` 同步所有 `uDpr` 与雪橇尾迹；像素预算 2.6e6 |
+| 画面质感 | ✅ | 新增透明颗粒叠加层 `matOverlay` 贯通照片层；合成颗粒下调；WebGL 上下文丢失 / 恢复保护 |
+| 照片工作流 | ✅ | 整页拖拽 / `Ctrl+V` 粘贴上传；上传前压缩（1600px / 1.5MB / JPEG 0.86）；按日期自动中文标题；HEIC / AVIF 明确提示 |
+| 大图与分享 | ✅ | 幻灯片自动播放（3.5s）、`D` 下载、回忆面板「分享这份礼物」（系统分享优先、剪贴板兜底） |
+| 快捷键速查 | ✅ | `?` / `H` 浮层，接入焦点陷阱与 Esc |
+| 测试与 CI | ✅ | Vitest 18 → 34 项；Playwright 3 → 5 项（新增 SW 离线回退与 manifest 用例）；`lint:js` 纳入 `sw.js` / `maker.js` |
+| 打包与内容哈希 | ⬜ | 仍为零构建原生 ES Module；Pages 从 main 根目录直接托管，构建化需单独立项（注意 Service Worker 缓存版本随资源变更递增） |
+| MediaPipe Worker 化 | ⬜ | 推理仍在主线程 rAF 内节流执行；Worker + OffscreenCanvas 可进一步隔离掉帧，但改动面大 |
+| 照片合批 | ⬜ | 每张照片仍是独立网格 + 贴图，24 张规模下绘制调用可接受 |
+| 模块拆分 | ⬜ | `main.js` 约 4900 行、`app.js` 约 3500 行，按场景 / 后处理 / UI 拆分可读性更好但风险高 |
+| 外部 HDRI / glTF 资产 | ⬜ | 保持零外部资源与程序化几何，不引入二进制资产 |
+| bloom mip + DOF + LUT | ⬜ | 现有两级 bloom + ACES 已够用，景深与 LUT 属锦上添花 |
+
+**离「最强」还剩什么**：工程上，构建化 + 内容哈希、MediaPipe Worker、模块拆分是最后三块硬骨头；体验上，离线时的默认照片清单（`photos/photos.json` 未预缓存，离线打开树在但默认照片为空，已看过的图仍走缓存）、iOS Safari 无安装按钮（系统限制）、手势在极端光照下的鲁棒性（依赖 MediaPipe 模型本身）是已知边界。

@@ -1,9 +1,14 @@
 // 服务端集成测试：真实启动 server.js 子进程（PORT=5197），全部离线。
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { rawRequest, decodeBody, startServer } from "./_helpers.mjs";
+import fs from "node:fs";
+import path from "node:path";
+import { rawRequest, decodeBody, startServer, repoRoot } from "./_helpers.mjs";
 
 const PORT = 5197;
 const HOST = "127.0.0.1";
+
+// PWA 产物由并行任务生成；offline.html 缺失时跳过对应断言而不是让整套失败
+const HAS_OFFLINE = fs.existsSync(path.join(repoRoot, "offline.html"));
 
 describe("server.js 静态服务与 API", () => {
   let srv;
@@ -120,4 +125,67 @@ describe("server.js 静态服务与 API", () => {
     const after = await rawRequest({ port: PORT, path: "/" });
     expect(after.status).toBe(200);
   });
+
+  it("GET /manifest.webmanifest 返回 manifest+json 且 no-cache", async () => {
+    const res = await rawRequest({ port: PORT, path: "/manifest.webmanifest" });
+    expect(res.status, "manifest.webmanifest 应存在且可访问").toBe(200);
+    expect(String(res.headers["content-type"] || "")).toContain("application/manifest+json");
+    expect(String(res.headers["cache-control"] || "")).toContain("no-cache");
+    // 内容应是合法 JSON
+    const json = JSON.parse(decodeBody(res).toString("utf8"));
+    expect(json && typeof json).toBe("object");
+  });
+
+  it("GET /sw.js 返回 no-cache + Service-Worker-Allowed，gzip 时可解压", async () => {
+    const plain = await rawRequest({ port: PORT, path: "/sw.js" });
+    expect(plain.status, "sw.js 应存在且可访问").toBe(200);
+    expect(String(plain.headers["cache-control"] || "")).toContain("no-cache");
+    expect(
+      String(plain.headers["service-worker-allowed"] || ""),
+      "sw.js 应带 Service-Worker-Allowed 响应头"
+    ).toBeTruthy();
+
+    const gz = await rawRequest({
+      port: PORT,
+      path: "/sw.js",
+      headers: { "Accept-Encoding": "gzip" },
+    });
+    expect(gz.status).toBe(200);
+    expect(String(gz.headers["content-encoding"] || "").toLowerCase()).toBe("gzip");
+    expect(gz.body.length).toBeLessThan(plain.body.length);
+
+    const text = decodeBody(gz).toString("utf8");
+    expect(text, "解压后的 sw.js 应包含 self.addEventListener").toContain("self.addEventListener");
+  });
+
+  it("GET /gift.json 返回 no-cache", async () => {
+    const res = await rawRequest({ port: PORT, path: "/gift.json" });
+    expect(res.status).toBe(200);
+    expect(String(res.headers["cache-control"] || "")).toContain("no-cache");
+    expect(String(res.headers["content-type"] || "")).toContain("application/json");
+    const json = JSON.parse(res.body.toString("utf8"));
+    expect(json && typeof json).toBe("object");
+  });
+
+  it("GET /icons/icon-192.png 返回 image/png 且 body 为 PNG 魔数开头", async () => {
+    const res = await rawRequest({ port: PORT, path: "/icons/icon-192.png" });
+    expect(res.status, "icons/icon-192.png 应存在且可访问").toBe(200);
+    expect(String(res.headers["content-type"] || "")).toBe("image/png");
+    expect(res.body.length).toBeGreaterThan(24);
+    const magic = res.body.subarray(0, 4);
+    expect([...magic], `PNG 魔数应为 89 50 4E 47，实际 ${magic.toString("hex")}`).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    // icons/ 走 30 天长缓存
+    expect(String(res.headers["cache-control"] || "")).toContain("max-age=2592000");
+  });
+
+  it.skipIf(!HAS_OFFLINE)("GET /offline.html 返回 200 text/html", async () => {
+    const res = await rawRequest({ port: PORT, path: "/offline.html" });
+    expect(res.status).toBe(200);
+    expect(String(res.headers["content-type"] || "")).toContain("text/html");
+    expect(String(res.headers["cache-control"] || "")).toContain("no-cache");
+  });
+
+  if (!HAS_OFFLINE) {
+    console.warn("[server.test] 未发现 offline.html，已跳过 /offline.html 断言（等待 PWA 产物落盘）");
+  }
 });

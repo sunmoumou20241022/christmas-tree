@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>做一张圣诞请帖 · A Christmas Wish</title>
+  <meta name="description" content="写下称呼、落款和一句话，选一套夜色，生成一条专属的圣诞树请帖链接。照片与祝福只存在链接里，不会上传到任何服务器。">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#030b08">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./maker.css">
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <a class="topbar__back" href="./index.html"><span aria-hidden="true">←</span> 回到圣诞树</a>
+      <div class="topbar__title-wrap">
+        <span class="topbar__eyebrow" lang="en">A Christmas Wish</span>
+        <h1 class="topbar__title">礼物制作器</h1>
+      </div>
+      <span class="topbar__tag" aria-hidden="true" lang="en">Gift Maker</span>
+    </header>
+
+    <noscript>
+      <p class="noscript">这个页面需要开启 JavaScript 才能生成请帖链接。也可以直接<a href="./index.html">打开圣诞树</a>。</p>
+    </noscript>
+
+    <main class="maker">
+      <!-- 左栏：表单 -->
+      <section class="panel form-panel" aria-labelledby="form-title">
+        <h2 class="panel__title" id="form-title">写下你的祝福</h2>
+        <p class="panel__sub">填三行字，选一套夜色，链接里就装着 TA 专属的圣诞树。</p>
+
+        <form class="form" id="m-form" novalidate>
+          <div class="field">
+            <div class="field__head">
+              <label for="m-to">收礼人称呼</label>
+              <span class="field__hint" id="m-to-hint">会出现在「致 …」里</span>
+            </div>
+            <input class="input" id="m-to" name="to" type="text" maxlength="24" placeholder="亲爱的你" autocomplete="off" enterkeyhint="next" aria-describedby="m-to-hint">
+          </div>
+
+          <div class="field">
+            <div class="field__head">
+              <label for="m-from">落款</label>
+              <span class="field__hint" id="m-from-hint">署名在请帖末尾</span>
+            </div>
+            <input class="input" id="m-from" name="from" type="text" maxlength="24" placeholder="你的圣诞老人" autocomplete="off" enterkeyhint="next" aria-describedby="m-from-hint">
+          </div>
+
+          <div class="field">
+            <div class="field__head">
+              <label for="m-msg">一句话</label>
+              <span class="field__count" id="m-msg-count" aria-live="polite">0/80</span>
+            </div>
+            <textarea class="textarea" id="m-msg" name="msg" maxlength="80" rows="2" placeholder="今晚的雪，是为你下的" aria-describedby="m-msg-hint"></textarea>
+            <span class="field__hint" id="m-msg-hint">可以留空；换行也会保留在请帖里</span>
+          </div>
+
+          <fieldset class="themes">
+            <legend>选一套夜色</legend>
+            <div class="themes__grid">
+              <label class="theme-opt">
+                <input type="radio" name="theme" value="gold" checked>
+                <span class="theme-opt__card">
+                  <span class="theme-opt__swatch" style="--sw: linear-gradient(135deg, #2f6fa8 0%, #8cc9ea 26%, #ffe6c8 52%, #ffd3a4 76%, #ffb98c 100%)" aria-hidden="true"></span>
+                  <span class="theme-opt__row">
+                    <span class="theme-opt__name">鎏金</span>
+                    <span class="theme-opt__mark" aria-hidden="true">✦</span>
+                  </span>
+                </span>
+              </label>
+              <label class="theme-opt">
+                <input type="radio" name="theme" value="midnight">
+                <span class="theme-opt__card">
+                  <span class="theme-opt__swatch" style="--sw: linear-gradient(135deg, #1b3b8a 0%, #4f7fd6 26%, #c9dcff 52%, #dfe9ff 76%, #ffffff 100%)" aria-hidden="true"></span>
+                  <span class="theme-opt__row">
+                    <span class="theme-opt__name">星夜</span>
+                    <span class="theme-opt__mark" aria-hidden="true">✦</span>
+                  </span>
+                </span>
+              </label>
+              <label class="theme-opt">
+                <input type="radio" name="theme" value="classic">
+                <span class="theme-opt__card">
+                  <span class="theme-opt__swatch" style="--sw: linear-gradient(135deg, #0f5132 0%, #2e8b57 26%, #f6f1e0 52%, #ffd9a0 76%, #ffb347 100%)" aria-hidden="true"></span>
+                  <span class="theme-opt__row">
+                    <span class="theme-opt__name">经典</span>
+                    <span class="theme-opt__mark" aria-hidden="true">✦</span>
+                  </span>
+                </span>
+              </label>
+              <label class="theme-opt">
+                <input type="radio" name="theme" value="rose">
+                <span class="theme-opt__card">
+                  <span class="theme-opt__swatch" style="--sw: linear-gradient(135deg, #6a4a7a 0%, #c79ad6 26%, #ffe4ee 52%, #ffc2d4 76%, #ffa6c0 100%)" aria-hidden="true"></span>
+                  <span class="theme-opt__row">
+                    <span class="theme-opt__name">樱粉</span>
+                    <span class="theme-opt__mark" aria-hidden="true">✦</span>
+                  </span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="actions">
+            <button class="btn btn--primary" id="m-copy" type="button">
+              <span aria-hidden="true">✦</span>
+              <span id="m-copy-label">复制分享链接</span>
+            </button>
+            <a class="btn btn--ghost" id="m-open" href="./index.html" target="_blank" rel="noopener">打开预览 <span aria-hidden="true">↗</span></a>
+            <button class="btn btn--quiet" id="m-reset" type="button">重置</button>
+          </div>
+          <p class="copy-status" id="m-copy-status" role="status" aria-live="polite"></p>
+
+          <div class="output">
+            <label class="output__label" for="m-url">分享链接</label>
+            <input class="output__url" id="m-url" type="text" readonly spellcheck="false" autocomplete="off" aria-describedby="m-url-hint">
+            <p class="output__hint" id="m-url-hint">把这条链接发给 TA，打开就是写着 TA 名字的圣诞树</p>
+          </div>
+        </form>
+      </section>
+
+      <!-- 右栏：实时预览 -->
+      <section class="panel preview-panel" aria-labelledby="preview-title">
+        <div class="preview-head">
+          <h2 class="preview-head__title" id="preview-title">实时预览</h2>
+          <span class="preview-head__note">打开主站即为最终效果</span>
+        </div>
+
+        <div class="preview-stage">
+          <article class="invite-card" id="preview-card" data-theme="gold" aria-label="请帖预览">
+            <div class="invite-card__frame" aria-hidden="true"></div>
+            <div class="invite-card__seal" aria-hidden="true">
+              <span class="invite-card__seal-ring"></span>
+              <span class="invite-card__seal-star">✦</span>
+            </div>
+
+            <div class="invite-card__eyebrow"><span></span>Christmas Gift · <span data-year></span><span></span></div>
+            <div class="invite-card__to" id="pv-to">致 亲爱的你</div>
+            <h2 class="invite-card__title"><span>这是一份</span><em>给你的圣诞礼物</em></h2>
+            <div class="invite-card__rule" aria-hidden="true"><i>✦</i></div>
+            <p class="invite-card__lead">星光、回忆，和一整棵会发光的树，<br>都已经装进去了。<b>请签收。</b></p>
+            <p class="invite-card__msg" id="pv-msg" hidden></p>
+            <div class="invite-card__sign">—— <span id="pv-from">你的圣诞老人</span> · <span data-year></span> 冬夜</div>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="foot"><span aria-hidden="true">✦</span>照片与祝福只存在链接里，不会上传到任何服务器</footer>
+  </div>
+
+  <script type="module" src="./maker.js"></script>
+</body>
+</html>

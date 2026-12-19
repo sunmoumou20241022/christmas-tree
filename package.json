@@ -9,6 +9,7 @@
     "dev": "node server.js",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:pwa": "playwright test tests/e2e/pwa.spec.js",
     "test:all": "npm run test && npm run test:e2e",
     "lint:js": "node scripts/check-syntax.mjs"
   },

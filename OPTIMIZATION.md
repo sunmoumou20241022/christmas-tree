@@ -1111,3 +1111,64 @@ A/B 对照：`?nopreboot=1`（点进入才开始建）实测构建 114 ms + 预�
 | 请帖 | 1440×900 / 390×844 截图 | 卡片、火漆印、两个按钮完整，移动端无横向滚动（scrollWidth = 390） |
 | 快捷操作 | 点击 `#btn-wish` / `#btn-firework` / `__xmasFinale()` | 心愿短句浮现、烟花触发、终章流程无报错 |
 | 线上 | GitHub Pages | 见提交后的部署验证 |
+
+---
+
+## 二十一、向最强进发：P2 级体验补完（2026-12-19 第二轮）
+
+第二十节把 P0 / P1 的工程短板补齐后，这一轮面向「最强」继续做体验层与交付层的补完：主题渐变转场、动态分辨率、胶片颗粒贯通照片层、WebGL 上下文丢失保护、PWA（可安装 + 离线可用）、礼物制作器、照片工作流增强（整页拖拽 / 粘贴上传 / 上传压缩 / 中文自动标题 / 幻灯片 / 下载 / 分享）、快捷键速查浮层，以及对应的服务端与测试扩展。
+
+### 21.1 渲染与主题（`main.js`）
+
+1. **主题 0.9 秒插值转场**：四套 `THEMES` 结构同构（颜色全是 `0xRRGGBB` 整数，`balls` 为 `[色, 权重]`），因此换主题不再硬切 —— `cloneTheme` 深拷贝起点 / 终点 / 中间态，`mixHex` + `mixThemeInto` 逐字段混色，`theme()` 在转场期间返回 `themeBlend.mix`，所有 `paint*` 取色函数无需改动即自动跟着渐变。`applyTheme(index, opts)` 把原主体抽成 `paintThemeColors(T)`；`animate()` 每帧按 `smoothstep` 推进 `themeBlend.k`（`THEME_FADE_DUR = 0.9`），走完后置 `null`。`REDUCED_MOTION`、尚未启动、同主题重复选择时瞬时切换；拐杖糖 / 彩绘球两张贴图无法插值，用 `themeTexture(kind, T, make)` 按 `key` 缓存、立刻换成新主题版本，来回切不再重画 canvas。
+2. **`?theme=gold|midnight|classic|rose`**：URL 参数优先于 `localStorage["xmas-theme"]`（不覆盖本地偏好，只作用于本次打开），供礼物制作器 / 分享链接携带主题。
+3. **动态渲染比例（两级降级）**：DPR 不再只受档位与像素预算约束，还乘上 `quality.scale`（`budgetDpr = max(0.5, base * scale)`，`base = max(0.7, min(devicePixelRatio, 档位上限, sqrt(2.6e6 / 宽高)))`）。看门狗每 2 秒统计一次，连续两窗 < 42fps 时：先把 `scale` 按 0.14 一档往下收（1 → 0.86 → 0.72，几乎无感），收到 `RES_MIN = 0.72` 仍慢才 `stepDownQuality()`（降粒子 / 关 bloom / 关 MSAA，并把 `scale` 重置为 1、`sceneRT.samples` 重建）。`applyDpr()` 同步渲染器 `setPixelRatio` 与树 / 雪 / 星 / 闪光 / 庭院灯串的 `uDpr` 及雪橇尾迹尺寸；`resize` 与启动日志都会重算并显示当前渲染比例。
+4. **胶片颗粒贯通照片层**：新增 `OVERLAY_FRAG` 与 `matOverlay`（透明 `NormalBlending` 的全屏 pass），在照片 pass 之后以 `autoClear = false` 叠加极轻颗粒（高档 0.03 / 低档 0.02），合成阶段的颗粒相应降到 0.016 / 0，让照片与场景共享同一种颗粒质感，不再像「贴上去的」。
+5. **WebGL 上下文丢失保护**：`installContextGuard(canvas)` 监听 `webglcontextlost` 并 `preventDefault()`（否则浏览器不会尝试恢复），同时用不依赖样式表的内联提示显示「图形上下文丢失，正在恢复…」；`webglcontextrestored` 后收起提示，由 Three.js 自动重建 GPU 资源。
+
+### 21.2 PWA：可安装、可离线（`manifest.webmanifest` / `sw.js` / `offline.html` / `icons/` / `scripts/gen-icons.mjs` / `index.html` / `styles.css`）
+
+- **清单** `manifest.webmanifest`：`name`「A Christmas Wish · 圣诞的心愿」、`short_name`「圣诞心愿」、`id/scope "./"`、`start_url "./index.html?source=pwa"`、`display standalone`、`orientation any`、`theme_color/background_color #030b08`、3 个图标（192 any / 512 any / 512 maskable）、1 个快捷方式「直接拆开」；全部相对路径，GitHub Pages 子路径部署同样有效。
+- **图标**：`scripts/gen-icons.mjs` 零依赖（仅 `node:zlib`）手写 PNG 编码器（RGBA8 + CRC32 + IHDR/IDAT/IEND，Up 滤波把 512 图标从约 190KB 压到约 100KB），程序化绘制夜色渐变 + 暖金光晕 + 三层金边圣诞树 + 挂饰 + 五角星；maskable 版把图案缩到 80% 落在安全圆内。生成物 `icons/icon-192.png`（27 KB）、`icon-512.png`（105 KB）、`maskable-512.png`（95 KB）。
+- **Service Worker** `sw.js`（`VERSION = "xmas-v1"`，改静态资源时递增即可自动清旧缓存）：
+  - `PRECACHE` 25 项相对路径（`./`、index、offline、styles、app、main、store、audio、gesture-learn、maker.*、favicon、manifest、gift.json、icons×3、fonts×5、three.module.js、OrbitControls.js），**不含** `.wasm` / `.task` / 照片大图；`install` 用 `Promise.allSettled` 逐个 `cache.add(..., {cache:"reload"})` + `skipWaiting()`；`activate` 清理 `xmas-` 前缀旧缓存 + `clients.claim()`；`message` 支持 `SKIP_WAITING`。
+  - `fetch`：只处理同源 GET，放行 `/api/`（含子路径 `api/`）、跨域、`.wasm` / `.task`；导航走网络优先（成功写回缓存；失败依次回退同 URL 忽略 query 缓存 → `index.html` → `offline.html` → 503 文本）；图片（排除 `icons/`）cache-first，小于 5MB 才写入；其余静态资源 stale-while-revalidate（`event.waitUntil` 延长后台更新）；所有 `cache.put` 都吞掉配额异常。
+- **离线页** `offline.html`：独立内联样式与 SVG 圣诞树，「信号走丢了 / 圣诞树还在等你」，`#reconnect` 刷新按钮 + 返回首页链接，只引用本地两个 woff2。
+- **入口与安装**：`index.html` head 增加 manifest / apple-touch-icon / apple-mobile-web-app-* / mobile-web-app-capable；工具条追加「做请帖」链接（`./maker.html`）与 `#btn-install`（默认 `hidden`，仅在 `beforeinstallprompt` 触发后显示，点击 `prompt()`，`appinstalled` 后 toast 提示）；`styles.css` 末尾追加 PWA 段（按钮 40×40、`[hidden]` 强制隐藏、窄屏 36px、`display-mode: standalone` 下请帖安全区 padding）；内联脚本只在 https / localhost / 127.0.0.1 注册 SW，失败静默。
+- **服务端配合** `server.js`：`sw.js` 返回 `Cache-Control: no-cache` + `Service-Worker-Allowed: /`（200 与 304 都带）；`.json` / `.webmanifest` 改 `no-cache`；`icons/` 30 天缓存；`.webmanifest` 加入压缩列表（br 生效）。
+
+### 21.3 礼物制作器（`maker.html` / `maker.js` / `maker.css`）
+
+- 顶栏返回链接 + 居中标题；左栏表单：`#m-to`（24 字）、`#m-from`（24 字）、`#m-msg`（80 字 + 计数）、四主题色卡单选（色值直接取自 `main.js` 的 `THEMES`）、复制主按钮、打开预览、重置；输出区 `#m-url` 只读链接；右栏实时请帖预览（火漆印、金线内框、`致 {to}`、寄语、落款、`[data-year]`），页面环境光晕与星点随主题变色。
+- 链接生成：`location.origin + location.pathname.replace(/[^/]*$/, "") + "index.html"` + `URLSearchParams`（`theme` 始终携带且排第一，`to/from/msg` 非空才带），子路径部署与本地同样正确；与主站 `app.js` / `main.js` 的参数约定完全一致（已用真实链接在 5173 验证：请帖显示「致 小满 / —— 圣诞老人 / 寄语」，场景为樱粉主题）。
+- 草稿存 `localStorage["xmas-maker"]`（防抖 200ms；URL 参数优先于草稿，`?to=` 空串也视为显式覆盖）；复制优先 Clipboard API，失败回退隐藏 textarea + `execCommand("copy")`，再失败提示手动复制并自动聚焦全选；重置清空输入、主题回 gold、删除草稿、`history.replaceState` 清地址栏参数；用户输入全部走 `textContent` / `value`，无 `innerHTML`；`noindex`；暗夜金调、≥ 980px 两栏 + 预览栏 sticky、390px 无横向溢出、`prefers-reduced-motion` 关闭动画。
+
+### 21.4 照片工作流、大图增强与分享（`app.js`）
+
+- **整页拖拽上传**：任意位置拖入图片 → 全屏提示「松手，把照片挂上树」→ 松手上传；`dragenter/dragover/dragleave/drop/dragend/blur` 深度计数，避免移出子元素时闪烁；面板内 drop 交给 window 统一处理不重复添加。
+- **粘贴上传**：`Ctrl+V` 剪贴板为图片时直接挂上树（输入框 / 文本域聚焦时不打扰）。
+- **上传前压缩与自动标题**：最长边 > 1600px 或体积 > 1.5MB 时等比缩到最长边 1600 并转 JPEG（0.86，白底填充避免透明 PNG 变黑）；HEIC / 解不开的 AVIF 明确提示「转成 JPG 再试试」并跳过，其余解码失败回退原文件不阻断；标题按文件修改日期自动生成：`12-24` 平安夜 / `12-25` 圣诞节 / `12-31` 跨年夜 / `1-1` 元旦，其余「M月D日 · 一个瞬间」，用户手动改过的标题仍优先。
+- **大图查看器增强**：底部「幻灯片」按钮或空格键自动播放（3.5 秒一页，手动翻页重新计时，正在改标题时暂停）；`D` 下载当前照片（同源 / data / blob 直接 `<a download>`，跨域先尝试 CORS fetch，不允许时给出长按保存提示；文件名取标题并清洗非法字符）；`D` 在查看器打开时不再误触调试面板。
+- **分享这份礼物**：回忆面板底部按钮按当前主题与请帖内容生成 `?theme=&to=&from=&msg=` 链接，移动端优先 `navigator.share`，桌面端复制到剪贴板（Clipboard API + `execCommand` 兜底）。
+- **快捷键速查浮层**：`?` / `H` 打开，一页列出八个手势、键盘快捷键、鼠标 / 触屏操作；`role="dialog"` + 焦点陷阱 + Esc / 点击背景 / 再按一次关闭，请帖 / 大图 / 面板 / 净屏观赏时不叠加。新增样式统一注入 `<style id="xmas-dyn-style">`，不改 `styles.css`。
+
+### 21.5 测试与 CI 扩展
+
+- `tests/server.test.js`（6 → 11 项）：新增 manifest（MIME + no-cache + 合法 JSON）、`sw.js`（no-cache + Service-Worker-Allowed + gzip 解压校验）、`gift.json`、`icons/icon-192.png`（PNG 魔数 + 30 天缓存）、`offline.html`。
+- `tests/static.test.js`（12 → 23 项）：manifest 契约、SW 监听与 `PRECACHE` 全部路径存在且不含 wasm / task / photos、fetch 守卫放行 `/api/`、`index.html` PWA 标记（manifest / apple-touch-icon / SW 注册 / `./maker.html` / `#btn-install`）、`offline.html`、三个 PNG 图标魔数与 IHDR 尺寸、maker 表单与参数契约、`main.js` 的 `?theme` 与 `quality.scale` 标记。
+- `tests/e2e/pwa.spec.js`（新建 2 项）：等 SW `ready` / 接管后 `context.setOffline(true)` 刷新仍能看到 `#start-demo`；manifest 可访问且为含 name / icons 的 JSON。
+- `scripts/check-syntax.mjs`：纳入 `sw.js`、`maker.js`（不存在则跳过）；`package.json` 增加 `test:pwa`；`npm test` 只跑 Vitest，`test:e2e` 跑全部 Playwright。
+
+### 21.6 验证
+
+| 项目 | 方法 | 结果 |
+| --- | --- | --- |
+| 语法 | `npm run lint:js` | 7 个文件全部通过（含 `sw.js`、`maker.js`） |
+| 单元 / 静态 / 服务端 | `npm test` | 2 个文件 34 项全部通过 |
+| 浏览器端到端 | `npm run test:e2e` | 5 项全部通过（含 SW 离线回退 8.3s） |
+| 主题转场 | 本地 5173 进入 demo → 点 `#theme-btn` | 名称 鎏金 → 星夜，localStorage 同步，渐变完成，0 控制台错误 |
+| URL 主题 + 个性化 | 打开制作器生成的 `?theme=rose&to=小满&from=圣诞老人&msg=…` | 请帖显示「致 小满 / —— 圣诞老人 / 寄语」，进入后为樱粉场景，0 错误 |
+| 礼物制作器 | 1440×900 与 390×844 截图 | 两栏 / 单栏排版完整，实时预览与链接生成正确，390px 无横向滚动 |
+| 快捷键浮层 | 按 `?` | 浮层居中、三组内容完整、可关闭 |
+| PWA 资源 | `curl -I`（新版 `server.js`） | `sw.js` 200 no-cache；manifest 200 `application/manifest+json`；offline / maker / icons 200 |
+| 线上 | GitHub Pages | 见提交后的部署验证 |

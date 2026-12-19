@@ -10,6 +10,14 @@
 <link rel="canonical" href="https://sunmoumou20241022.github.io/christmas-tree/">
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
 
+<!-- PWA：可安装到桌面、独立窗口运行（全部相对路径，GitHub Pages 子路径同样有效） -->
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="圣诞心愿">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+
 <!-- 分享卡片：Open Graph / Twitter（图片与链接用线上绝对地址，子路径部署同样有效） -->
 <meta property="og:type" content="website">
 <meta property="og:locale" content="zh_CN">
@@ -121,6 +129,20 @@
           <path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.6"/>
         </svg>
         <span>净屏观赏</span>
+      </button>
+      <span class="action-rule" aria-hidden="true"></span>
+      <a class="icon-btn icon-btn--wide top-link" href="./maker.html" title="做一张请帖 · 礼物制作器" aria-label="做一张请帖">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="10" width="16" height="10" rx="1.6"/><path d="M3 6.8h18V10H3z"/><path d="M12 6.8V20"/>
+          <path d="M12 6.8C11 3.8 7 3.4 7 5.4s3.2 1.4 5 1.4zM12 6.8c1-3 5-3.4 5-1.4s-3.2 1.4-5 1.4z"/>
+        </svg>
+        <span>做请帖</span>
+      </a>
+      <button class="icon-btn icon-btn--wide btn-install" id="btn-install" type="button" title="安装到桌面" aria-label="安装到桌面" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 4v11m0 0l-4-4m4 4l4-4"/><path d="M5 19h14"/>
+        </svg>
+        <span>安装</span>
       </button>
     </nav>
   </header>
@@ -512,5 +534,78 @@
   })();
 </script>
 <script type="module" src="./app.js"></script>
+<script>
+  /* PWA：注册 Service Worker（静默失败，不产生任何控制台错误）+ 「安装到桌面」提示 */
+  (function () {
+    if (
+      "serviceWorker" in navigator &&
+      (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")
+    ) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("./sw.js").catch(function () {});
+      });
+    }
+
+    var installBtn = document.getElementById("btn-install");
+    var deferredPrompt = null;
+    var standalone =
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+      window.navigator.standalone === true;
+
+    function hideInstall() {
+      if (installBtn) installBtn.hidden = true;
+    }
+
+    function toast(msg) {
+      var box = document.getElementById("toast");
+      var text = document.getElementById("toast-text");
+      if (!box || !text) return;
+      text.textContent = msg;
+      box.classList.add("is-visible");
+      window.clearTimeout(toast._timer);
+      toast._timer = window.setTimeout(function () {
+        box.classList.remove("is-visible");
+      }, 2800);
+    }
+
+    window.addEventListener("beforeinstallprompt", function (event) {
+      event.preventDefault();
+      deferredPrompt = event;
+      if (installBtn && !standalone) installBtn.hidden = false;
+    });
+
+    if (installBtn) {
+      installBtn.addEventListener("click", function () {
+        if (!deferredPrompt) {
+          hideInstall();
+          return;
+        }
+        var promptEvent = deferredPrompt;
+        deferredPrompt = null;
+        hideInstall();
+        try {
+          promptEvent.prompt();
+          if (promptEvent.userChoice && promptEvent.userChoice.then) {
+            promptEvent.userChoice
+              .then(function (choice) {
+                if (choice && choice.outcome === "accepted") {
+                  toast("已安装到桌面 · 下次从桌面直接打开 ✦");
+                }
+              })
+              .catch(function () {});
+          }
+        } catch (err) {
+          /* 安装提示不可用：保持安静 */
+        }
+      });
+    }
+
+    window.addEventListener("appinstalled", function () {
+      deferredPrompt = null;
+      hideInstall();
+      toast("已安装到桌面 · 下次从桌面直接打开 ✦");
+    });
+  })();
+</script>
 </body>
 </html>

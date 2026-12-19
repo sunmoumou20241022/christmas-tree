@@ -107,7 +107,12 @@ function scanRootPhotos() {
 
 function cacheControlFor(fp, ext) {
   const rel = path.relative(ROOT, fp).split(path.sep).join("/");
+  // Service Worker 脚本必须每次校验更新，否则用户会长期卡在旧缓存策略上
+  if (rel === "sw.js") return "no-cache";
   if (ext === ".html" || ext === ".htm") return "no-cache";
+  // 清单 / 礼物配置 / 任意 JSON 静态文件：改了刷新即生效（photos/ 图片仍走 7 天缓存）
+  if (ext === ".json" || ext === ".webmanifest") return "no-cache";
+  if (rel.startsWith("icons/")) return "public, max-age=2592000";
   if (rel.startsWith("photos/")) return "public, max-age=604800";
   if (rel.startsWith("fonts/") || rel.startsWith("vendor/") || rel.startsWith("assets/")) return "public, max-age=2592000";
   if (IMAGE_EXT.has(ext)) return "public, max-age=604800";
@@ -116,6 +121,13 @@ function cacheControlFor(fp, ext) {
   }
   if (ext === ".js" || ext === ".mjs" || ext === ".css") return "public, max-age=300, must-revalidate";
   return "no-cache";
+}
+
+/** 个别静态文件的附加响应头（200 与 304 都要带） */
+function extraHeadersFor(fp) {
+  const rel = path.relative(ROOT, fp).split(path.sep).join("/");
+  if (rel === "sw.js") return { "Service-Worker-Allowed": "/" };
+  return null;
 }
 
 /** 读取文件并生成压缩版本；结果按 mtime/size 校验，文件改动后自动重建 */
@@ -305,6 +317,7 @@ function handleRequest(req, res) {
   const ext = path.extname(fp).toLowerCase();
   const ctype = MIME[ext] || "application/octet-stream";
   const cc = cacheControlFor(fp, ext);
+  const extra = extraHeadersFor(fp);
 
   let entry = cache.get(fp);
   if (!entry || entry.mtimeMs !== st.mtimeMs || entry.size !== st.size) {
@@ -323,7 +336,7 @@ function handleRequest(req, res) {
       "ETag": entry.etag,
       "Cache-Control": cc,
       "Vary": "Accept-Encoding",
-    }, SECURITY_HEADERS));
+    }, SECURITY_HEADERS, extra || {}));
     res.end();
     return;
   }
@@ -350,7 +363,7 @@ function handleRequest(req, res) {
     "Cache-Control": cc,
     "ETag": entry.etag,
     "Vary": "Accept-Encoding",
-  }, SECURITY_HEADERS);
+  }, SECURITY_HEADERS, extra || {});
   if (contentEncoding) headers["Content-Encoding"] = contentEncoding;
 
   res.writeHead(200, headers);
