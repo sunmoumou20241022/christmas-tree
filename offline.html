@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#030b08">
+<meta name="robots" content="noindex">
+<title>信号走丢了 · A Christmas Wish</title>
+<style>
+  @font-face {
+    font-family: "Cormorant Garamond Offline";
+    src: url("./fonts/cormorant-garamond-latin-400-normal.woff2") format("woff2");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+  }
+  @font-face {
+    font-family: "Outfit Offline";
+    src: url("./fonts/outfit-latin-300-normal.woff2") format("woff2");
+    font-weight: 300;
+    font-style: normal;
+    font-display: swap;
+  }
+
+  :root {
+    --night: #030b08;
+    --night-soft: #07160f;
+    --gold: #e3c589;
+    --gold-bright: #f7e9c9;
+    --gold-dim: rgba(227, 197, 137, 0.42);
+    --line: rgba(255, 224, 160, 0.16);
+    --ivory: #f4efe2;
+    --ivory-soft: rgba(244, 239, 226, 0.72);
+    --ivory-faint: rgba(244, 239, 226, 0.46);
+    --serif-en: "Cormorant Garamond Offline", "Cormorant Garamond", Georgia, "Times New Roman", serif;
+    --sans-en: "Outfit Offline", "Outfit", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    --serif-zh: "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", Georgia, serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body { height: 100%; }
+
+  body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100%;
+    padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+    background:
+      radial-gradient(circle at 50% 30%, rgba(54, 112, 77, 0.22), transparent 46%),
+      radial-gradient(circle at 50% 82%, rgba(140, 86, 38, 0.16), transparent 52%),
+      radial-gradient(ellipse 120% 100% at 50% 50%, transparent 34%, rgba(0, 0, 0, 0.62) 100%),
+      linear-gradient(180deg, #040d0a 0%, var(--night) 56%, #05100b 100%);
+    color: var(--ivory);
+    font-family: var(--sans-en);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  /* 细碎星点：纯 CSS 氛围，不依赖任何外部图片 */
+  body::before,
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  body::before {
+    background-image:
+      radial-gradient(1.4px 1.4px at 12% 18%, rgba(255, 240, 205, 0.7), transparent 100%),
+      radial-gradient(1.2px 1.2px at 82% 14%, rgba(255, 240, 205, 0.55), transparent 100%),
+      radial-gradient(1px 1px at 68% 26%, rgba(255, 240, 205, 0.5), transparent 100%),
+      radial-gradient(1.3px 1.3px at 22% 62%, rgba(255, 240, 205, 0.42), transparent 100%),
+      radial-gradient(1px 1px at 88% 58%, rgba(255, 240, 205, 0.5), transparent 100%),
+      radial-gradient(1.2px 1.2px at 8% 82%, rgba(255, 240, 205, 0.36), transparent 100%),
+      radial-gradient(1.1px 1.1px at 92% 84%, rgba(255, 240, 205, 0.4), transparent 100%),
+      radial-gradient(1px 1px at 44% 8%, rgba(255, 240, 205, 0.5), transparent 100%);
+    opacity: 0.85;
+  }
+
+  body::after {
+    background: radial-gradient(ellipse 46% 38% at 50% 40%, rgba(255, 206, 128, 0.1), transparent 72%);
+  }
+
+  .offline {
+    position: relative;
+    z-index: 1;
+    width: min(460px, 100%);
+    padding: 46px 34px 36px;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    background: linear-gradient(165deg, rgba(12, 26, 19, 0.86), rgba(4, 11, 8, 0.92));
+    box-shadow:
+      0 40px 120px rgba(0, 0, 0, 0.62),
+      0 0 90px rgba(255, 206, 128, 0.06) inset,
+      0 1px 0 rgba(255, 236, 200, 0.08) inset;
+    text-align: center;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  .offline__tree {
+    width: 96px;
+    height: 96px;
+    margin: 0 auto 18px;
+    color: var(--gold);
+    filter: drop-shadow(0 0 18px rgba(255, 211, 132, 0.28));
+  }
+
+  .offline__eyebrow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--gold);
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0.34em;
+    text-transform: uppercase;
+  }
+
+  .offline__eyebrow::before,
+  .offline__eyebrow::after {
+    content: "";
+    width: 26px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--gold-dim));
+  }
+
+  .offline__eyebrow::after {
+    background: linear-gradient(90deg, var(--gold-dim), transparent);
+  }
+
+  .offline__title {
+    margin-top: 14px;
+    font-family: var(--serif-zh);
+    font-size: clamp(23px, 5.6vw, 29px);
+    font-weight: 400;
+    line-height: 1.42;
+    letter-spacing: 0.06em;
+    color: var(--ivory);
+  }
+
+  .offline__title em {
+    display: block;
+    margin-top: 4px;
+    font-family: var(--serif-en);
+    font-size: 1.08em;
+    font-style: italic;
+    letter-spacing: 0.02em;
+    color: var(--gold-bright);
+  }
+
+  .offline__rule {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin: 20px auto 18px;
+    color: var(--gold);
+    font-size: 11px;
+  }
+
+  .offline__rule span {
+    width: 54px;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--gold-dim));
+  }
+
+  .offline__rule span:last-child {
+    background: linear-gradient(90deg, var(--gold-dim), transparent);
+  }
+
+  .offline__lead {
+    font-family: var(--serif-zh);
+    font-size: 14.5px;
+    line-height: 1.9;
+    letter-spacing: 0.06em;
+    color: var(--ivory-soft);
+  }
+
+  .offline__lead b {
+    color: var(--gold-bright);
+    font-weight: 500;
+  }
+
+  .offline__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-height: 46px;
+    margin-top: 26px;
+    padding: 0 30px;
+    border: 1px solid rgba(255, 236, 200, 0.7);
+    border-radius: 999px;
+    background: linear-gradient(112deg, #f7e9c9 0%, #e3c589 42%, #b88848 100%);
+    box-shadow: 0 16px 40px rgba(160, 113, 48, 0.3), 0 1px 0 rgba(255, 249, 230, 0.6) inset;
+    color: #1e1607;
+    font-family: var(--serif-zh);
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-indent: 0.16em;
+    cursor: pointer;
+    transition: transform 220ms ease, box-shadow 220ms ease, filter 220ms ease;
+  }
+
+  .offline__btn:hover {
+    transform: translateY(-1px);
+    filter: brightness(1.05);
+    box-shadow: 0 20px 48px rgba(182, 133, 62, 0.36), 0 1px 0 rgba(255, 249, 230, 0.7) inset;
+  }
+
+  .offline__btn:active { transform: scale(0.97); }
+
+  .offline__btn:focus-visible,
+  .offline__home:focus-visible {
+    outline: 2px solid var(--gold-bright);
+    outline-offset: 4px;
+  }
+
+  .offline__foot {
+    margin-top: 22px;
+    font-size: 12px;
+    line-height: 1.8;
+    letter-spacing: 0.05em;
+    color: var(--ivory-faint);
+  }
+
+  .offline__home {
+    display: inline-block;
+    margin-top: 10px;
+    padding: 6px 4px;
+    color: var(--gold);
+    font-family: var(--serif-zh);
+    font-size: 12.5px;
+    letter-spacing: 0.1em;
+    text-decoration: none;
+    border-bottom: 1px solid var(--gold-dim);
+  }
+
+  .offline__home:hover { color: var(--gold-bright); }
+
+  @media (max-width: 420px) {
+    .offline { padding: 38px 22px 30px; }
+    .offline__tree { width: 80px; height: 80px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .offline__btn { transition: none; }
+  }
+</style>
+</head>
+<body>
+  <main class="offline" role="main">
+    <svg class="offline__tree" viewBox="0 0 96 96" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M48 10l3.4 6.9 7.6 1.1-5.5 5.4 1.3 7.6L48 27.4 41.2 31l1.3-7.6L37 18l7.6-1.1L48 10z"/>
+      <path d="M48 36l14 16H34l14-16z" fill="rgba(31, 90, 60, 0.55)"/>
+      <path d="M48 48l19 20H29l19-20z" fill="rgba(24, 72, 49, 0.62)"/>
+      <path d="M48 62l24 22H24l24-22z" fill="rgba(17, 54, 37, 0.72)"/>
+      <path d="M48 84v7"/>
+      <circle cx="48" cy="53" r="1.7" fill="currentColor" stroke="none"/>
+      <circle cx="38" cy="64" r="1.6" fill="currentColor" stroke="none"/>
+      <circle cx="58" cy="65" r="1.6" fill="currentColor" stroke="none"/>
+      <circle cx="48" cy="73" r="1.8" fill="currentColor" stroke="none"/>
+      <circle cx="35" cy="77" r="1.5" fill="currentColor" stroke="none"/>
+      <circle cx="61" cy="78" r="1.5" fill="currentColor" stroke="none"/>
+    </svg>
+
+    <div class="offline__eyebrow">Offline · 离线模式</div>
+    <h1 class="offline__title">信号走丢了<em>圣诞树还在等你</em></h1>
+    <div class="offline__rule" aria-hidden="true"><span></span>✦<span></span></div>
+    <p class="offline__lead">别担心，礼物没有丢。<br><b>联网后刷新页面</b>，就能回到你的圣诞树。</p>
+
+    <button class="offline__btn" id="reconnect" type="button" onclick="location.reload()">
+      <span aria-hidden="true">✦</span> 重新连接
+    </button>
+
+    <p class="offline__foot">已经看过的星光与回忆，也许还留在本地缓存里。<br>若已安装到桌面，也可以直接关闭再重新打开。</p>
+    <a class="offline__home" href="./index.html">先回到请帖 →</a>
+  </main>
+</body>
+</html>

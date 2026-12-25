@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#030b08">
+<title>A Christmas Wish · 圣诞的心愿</title>
+<meta name="description" content="一棵会发光的圣诞树：许下一个心愿，把回忆挂上枝头，也可以用手势让星光、烟花与流星雨为你亮起。">
+<meta name="robots" content="index,follow">
+<link rel="canonical" href="https://sunmoumou20241022.github.io/christmas-tree/">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+
+<!-- PWA：可安装到桌面、独立窗口运行（全部相对路径，GitHub Pages 子路径同样有效） -->
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="圣诞心愿">
+<link rel="apple-touch-icon" href="./icons/icon-192.png">
+
+<!-- 分享卡片：Open Graph / Twitter（图片与链接用线上绝对地址，子路径部署同样有效） -->
+<meta property="og:type" content="website">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:site_name" content="A Christmas Wish">
+<meta property="og:title" content="A Christmas Wish · 圣诞的心愿">
+<meta property="og:description" content="一棵会发光的圣诞树：许下一个心愿，把回忆挂上枝头，也可以用手势让星光、烟花与流星雨为你亮起。">
+<meta property="og:url" content="https://sunmoumou20241022.github.io/christmas-tree/">
+<meta property="og:image" content="https://sunmoumou20241022.github.io/christmas-tree/photos/IMG_20250307_182308.jpg">
+<meta property="og:image:alt" content="一张温暖的合照">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="A Christmas Wish · 圣诞的心愿">
+<meta name="twitter:description" content="一棵会发光的圣诞树：许下一个心愿，把回忆挂上枝头，也可以用手势让星光、烟花与流星雨为你亮起。">
+<meta name="twitter:image" content="https://sunmoumou20241022.github.io/christmas-tree/photos/IMG_20250307_182308.jpg">
+
+<!-- 自托管字体：只预加载首屏用到的拉丁字重；中文使用系统字体栈，不产生第三方请求 -->
+<link rel="preload" href="./fonts/cormorant-garamond-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="./fonts/outfit-latin-300-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./styles.css">
+
+<!-- Three.js 模块映射：全部指向本地 vendor，彻底摆脱 CDN，离线可用 -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.js",
+    "three/addons/controls/OrbitControls.js": "./vendor/three/OrbitControls.js"
+  }
+}
+</script>
+</head>
+<body>
+<noscript>
+  <div class="noscript">
+    <div class="noscript__card">
+      <div class="noscript__star" aria-hidden="true">✦</div>
+      <p class="noscript__eyebrow">Christmas Gift</p>
+      <h1 class="noscript__title">这是一份<br><em>给你的圣诞礼物</em></h1>
+      <div class="noscript__rule" aria-hidden="true"><span></span><i>✦</i><span></span></div>
+      <p class="noscript__lead">星光、回忆，和一整棵会发光的树，<br>都已经装进去了。<b>请签收。</b></p>
+      <p class="noscript__note">你的浏览器暂时没有开启 JavaScript，圣诞树还没能亮起来。<br>开启后刷新页面，就能许愿、挂上照片，还能用手势看一场烟花。</p>
+      <p class="noscript__sign">—— 你的圣诞老人 · 冬夜</p>
+    </div>
+  </div>
+</noscript>
+
+<main id="experience">
+
+  <!-- ============ 3D 场景 / 特效层 ============ -->
+  <canvas id="scene-canvas"></canvas>
+  <canvas id="trail-canvas"></canvas>
+  <div class="grain"></div>
+  <div class="vignette"></div>
+
+  <!-- ============ 顶栏 ============ -->
+  <header class="topbar">
+    <div class="masthead">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.1">
+          <path d="M24 4l3.2 6.5 7.2 1-5.2 5.1 1.2 7.2L24 20.3 17.6 23.8l1.2-7.2-5.2-5.1 7.2-1L24 4z"/>
+          <circle cx="24" cy="34" r="2.4"/><circle cx="15" cy="40" r="2"/><circle cx="33" cy="40" r="2"/>
+          <path d="M24 36.4V42M17 38l-2 3M31 38l2 3" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <div class="kicker"><span></span>Noël · <span data-year></span><span></span></div>
+        <h1>A Christmas <em>Wish</em></h1>
+        <div class="tagline">愿这一树星光，落进你的掌心</div>
+      </div>
+    </div>
+
+    <nav class="top-actions" aria-label="控制">
+      <button class="icon-btn" id="fullscreen-btn" type="button" title="全屏" aria-label="全屏">
+        <svg class="icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>
+        </svg>
+        <svg class="icon-contract" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>
+        </svg>
+      </button>
+      <button class="icon-btn" id="sound-btn" type="button" title="声音" aria-label="声音开关" aria-pressed="true">
+        <svg class="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9.5h3L12 5v14l-5-4.5H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/><path d="M18 6.5a7.5 7.5 0 0 1 0 11"/>
+        </svg>
+        <svg class="icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 9.5h3L12 5v14l-5-4.5H4z"/><path d="M16 9.5l4.5 5M20.5 9.5l-4.5 5"/>
+        </svg>
+      </button>
+      <span class="action-rule"></span>
+      <button class="icon-btn icon-btn--wide" id="memory-btn" type="button" title="回忆相册" aria-label="回忆相册">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M4 17l5-4 3.5 3 3-2.5L20 17"/>
+        </svg>
+        <span>回忆</span>
+      </button>
+      <button class="icon-btn" id="camera-toggle" type="button" title="摄像头" aria-label="摄像头">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
+          <rect x="2.5" y="6.5" width="13" height="11" rx="2"/><path d="M15.5 10l6-3v10l-6-3z" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <span class="action-rule"></span>
+      <button class="icon-btn icon-btn--wide" id="trainer-btn" type="button" title="手势训练师" aria-label="手势训练师">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3a3 3 0 00-3 3v5a3 3 0 006 0V6a3 3 0 00-3-3z"/><path d="M5 11a7 7 0 0014 0M12 18v3M9 21h6"/>
+        </svg>
+        <span>训练师</span>
+      </button>
+      <span class="action-rule"></span>
+      <button class="icon-btn icon-btn--wide" id="cinema-btn" type="button" title="净屏观赏：隐藏所有提示，只看星光" aria-label="净屏观赏">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.6"/>
+        </svg>
+        <span>净屏观赏</span>
+      </button>
+      <span class="action-rule" aria-hidden="true"></span>
+      <a class="icon-btn icon-btn--wide top-link" href="./maker.html" title="做一张请帖 · 礼物制作器" aria-label="做一张请帖">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="10" width="16" height="10" rx="1.6"/><path d="M3 6.8h18V10H3z"/><path d="M12 6.8V20"/>
+          <path d="M12 6.8C11 3.8 7 3.4 7 5.4s3.2 1.4 5 1.4zM12 6.8c1-3 5-3.4 5-1.4s-3.2 1.4-5 1.4z"/>
+        </svg>
+        <span>做请帖</span>
+      </a>
+      <button class="icon-btn icon-btn--wide btn-install" id="btn-install" type="button" title="安装到桌面" aria-label="安装到桌面" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 4v11m0 0l-4-4m4 4l4-4"/><path d="M5 19h14"/>
+        </svg>
+        <span>安装</span>
+      </button>
+    </nav>
+  </header>
+
+  <!-- ============ 手势状态提示 ============ -->
+  <div class="gesture-pill" id="gesture-pill" aria-live="polite">
+    <div class="gesture-pill__orb" aria-hidden="true"><i></i></div>
+    <div class="gesture-pill__copy">
+      <div class="gesture-pill__title" id="gesture-title">等待手势</div>
+      <div class="gesture-pill__sub" id="gesture-sub">张开手掌，让树在光里舒展</div>
+    </div>
+    <div class="gesture-pill__meter" aria-hidden="true"><i id="gesture-meter"></i></div>
+  </div>
+
+  <div class="move-hint" aria-hidden="true">指尖指向按钮再捏合即可点击 · 移动手掌让光追随你 ✦</div>
+
+  <!-- ============ 左侧题字牌（To: xxx） ============ -->
+  <div class="dedication" id="dedication">
+    <div class="dedication__corner dedication__corner--tl" aria-hidden="true"></div>
+    <div class="dedication__corner dedication__corner--br" aria-hidden="true"></div>
+    <div class="dedication__label">For you · 只为你</div>
+    <div class="dedication__row">
+      <span class="dedication__to">To</span>
+      <span class="dedication__colon">:</span>
+      <span class="dedication__name" id="dedication-name">亲爱的</span>
+    </div>
+    <div class="dedication__line" aria-hidden="true"><span></span><i>✦</i><span></span></div>
+    <div class="dedication__foot" id="dedication-foot">Merry Christmas · <span data-year></span></div>
+    <button class="dedication__edit" id="dedication-edit" type="button" title="修改题字" aria-label="修改题字">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 013 3L7.5 18.5 3 20l1.5-4.5L16.5 3.5z"/>
+      </svg>
+    </button>
+  </div>
+
+  <!-- ============ 底部手势说明 ============ -->
+  <div class="gesture-dock" id="gesture-dock">
+    <div class="gesture-item" data-gesture="fist">
+      <span class="gesture-item__icon">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 15V9.5a2 2 0 014 0V14M13 13V8a2 2 0 014 0v5M17 13V9.5a2 2 0 014 0V15M21 12.5a2 2 0 014 0V19c0 5-3.5 8-8.5 8h-2C10 27 7 24 7 19v-2l-2-1.5a2 2 0 012.6-3L9 14"/>
+        </svg>
+      </span>
+      <span class="gesture-item__copy"><b>握拳聚合</b><small>粒子收拢成树</small></span>
+    </div>
+    <div class="gesture-item" data-gesture="open">
+      <span class="gesture-item__icon">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 17V8a2 2 0 014 0v7M13 15V6a2 2 0 014 0v9M17 15V7.5a2 2 0 014 0V16M21 14.5a2 2 0 014 0v5c0 5-3.5 7.5-8.5 7.5h-2C10 27 7 24.5 7 19.5V16l-2-1.5a2 2 0 012.6-3L9 13"/>
+        </svg>
+      </span>
+      <span class="gesture-item__copy"><b>张开散开</b><small>缩放 · 扩散</small></span>
+    </div>
+    <div class="gesture-item" data-gesture="spin">
+      <span class="gesture-item__icon">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M26 13A11 11 0 107 24"/><path d="M26 6v7h-7"/>
+          <path d="M22 19a7 7 0 11-9-5"/>
+        </svg>
+      </span>
+      <span class="gesture-item__copy"><b>旋掌转动</b><small>顺逆时针转树</small></span>
+    </div>
+    <div class="gesture-item" data-gesture="point">
+      <span class="gesture-item__icon">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M13 17V6.5a2 2 0 014 0V15"/>
+          <path d="M17 15.5a2 2 0 014 0V17"/>
+          <path d="M21 17a2 2 0 014 0v3.5c0 4.5-3 7.5-7.5 7.5h-1.5C12 28 9.5 25.5 9 22l-2.5-3a2 2 0 013.2-2.4L13 19"/>
+          <path d="M25 7.5l3-3M27 12h3.5M22.5 4.5V2" stroke-width="1.1"/>
+        </svg>
+      </span>
+      <span class="gesture-item__copy"><b>指尖牵引</b><small>指向按钮或照片 · 捏合点击</small></span>
+    </div>
+    <div class="gesture-item" data-gesture="ok">
+      <span class="gesture-item__icon">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 20V7a2 2 0 014 0v13M18 20v-9a2 2 0 014 0v9"/>
+          <circle cx="9" cy="22" r="3"/><circle cx="23" cy="22" r="3"/>
+          <path d="M12 25h8"/>
+        </svg>
+      </span>
+      <span class="gesture-item__copy"><b>OK · 心愿</b><small>星光四散，浮现一句心里话</small></span>
+    </div>
+    <div class="gesture-item" data-gesture="victory">
+      <span class="gesture-item__icon">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M11 18V7.5a2.1 2.1 0 014.2 0V15"/>
+          <path d="M15.2 15V6a2.1 2.1 0 014.2 0v9.5"/>
+          <path d="M19.4 15.5l.3-3.6a2 2 0 013.9.5l-.4 5.6c-.4 4.8-3.5 8-8 8h-1c-3 0-5.2-1.6-6.6-4.4l-2.2-4.2a2 2 0 013.5-1.9L11 18"/>
+        </svg>
+      </span>
+      <span class="gesture-item__copy"><b>比耶<span class="gesture-item__fx"> · 烟花</span></b><small>比个耶，烟花在夜空绽放</small></span>
+    </div>
+    <div class="gesture-item" data-gesture="thumbsup">
+      <span class="gesture-item__icon">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12.5 15.5V9.2a4.4 4.4 0 013-4.1l.5-.2a1.7 1.7 0 012.3 1.8l-.7 5.8h5.2a2.1 2.1 0 012 2.5l-1.4 6.4a2.6 2.6 0 01-2.5 2H12.5"/>
+          <rect x="5.5" y="15.5" width="7" height="8" rx="1.6"/>
+        </svg>
+      </span>
+      <span class="gesture-item__copy"><b>点赞<span class="gesture-item__fx"> · 点灯</span></b><small>点亮全场，圣诞老人出发</small></span>
+    </div>
+    <div class="gesture-item" data-gesture="wave">
+      <span class="gesture-item__icon">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 19V8.5a1.9 1.9 0 013.8 0V15"/>
+          <path d="M15.8 15V6.6a1.9 1.9 0 013.8 0V15"/>
+          <path d="M19.6 15V8a1.9 1.9 0 013.8 0v10c0 4.6-3 8-7.6 8h-1.4c-2.8 0-4.8-1.4-6.2-4l-2.2-4.2a1.8 1.8 0 013.2-1.6L12 19"/>
+          <path d="M5.2 10.5L2.8 9.4M6.6 6.2L4.6 4.4" stroke-width="1.1"/>
+        </svg>
+      </span>
+      <span class="gesture-item__copy"><b>挥手<span class="gesture-item__fx"> · 流星</span></b><small>挥一挥手，召唤一场流星雨</small></span>
+    </div>
+  </div>
+
+  <!-- ============ 摄像头小窗 ============ -->
+  <aside class="camera-panel is-collapsed" id="camera-panel" role="dialog" aria-label="手势摄像头画面">
+    <div class="camera-panel__head">
+      <span><i class="live-dot" aria-hidden="true"></i>LIVE · 手势捕捉</span>
+      <button id="camera-close" type="button" aria-label="收起摄像头">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="video-wrap">
+      <video id="webcam" autoplay playsinline muted aria-hidden="true"></video>
+      <canvas id="hand-overlay" aria-hidden="true"></canvas>
+      <div class="video-placeholder" id="video-placeholder">
+        <span class="video-placeholder__ring" aria-hidden="true"></span>
+        <span>等待画面</span>
+      </div>
+      <div class="video-tint" aria-hidden="true"></div>
+      <div class="scanline" aria-hidden="true"></div>
+    </div>
+    <div class="camera-panel__foot">
+      <span class="tracking-state"><i id="camera-tracking"></i>手部追踪</span>
+      <span class="hand-count" id="hand-count">0 / 2</span>
+    </div>
+  </aside>
+
+  <!-- ============ 回忆相册面板 ============ -->
+  <div class="panel-scrim" id="panel-scrim" aria-hidden="true"></div>
+  <section class="memory-panel" id="memory-panel" role="dialog" aria-modal="true" aria-labelledby="memory-title">
+    <div class="memory-panel__head">
+      <div>
+        <div class="eyebrow">Your memories</div>
+        <h2 id="memory-title">挂在树上的回忆</h2>
+      </div>
+      <button class="round-close" id="memory-close" type="button" aria-label="关闭">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+
+    <div class="memory-panel__body">
+      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="选择照片，或把照片拖到这里">
+        <div class="dropzone__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 16V4m0 0L8 8m4-4l4 4"/><path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3"/>
+          </svg>
+        </div>
+        <b>把照片放上这棵树</b>
+        <span>点击选择 · 或将图片拖到这里（可多选）</span>
+        <input type="file" id="memory-file" accept="image/*" multiple hidden>
+      </div>
+
+      <div class="or-divider">或粘贴图片链接 / 路径</div>
+      <textarea id="memory-text" rows="3" aria-label="图片链接或本地图片路径" placeholder="粘贴图片链接或本地图片路径，每行一个，也可以用逗号隔开…"></textarea>
+      <button class="text-action memory-add-btn" id="memory-add-text" type="button">插入到圣诞树 <span aria-hidden="true">↗</span></button>
+
+      <div class="memory-list-head">
+        <span>已收藏的瞬间</span>
+        <span><span id="memory-count">00</span> 张</span>
+      </div>
+      <div class="memory-list" id="memory-list"></div>
+      <div class="gallery-empty" id="gallery-empty" hidden>
+        <span class="gallery-empty__star" aria-hidden="true">✦</span>
+        <p>这里还空着</p>
+        <small>上传第一张照片，让它亮起来</small>
+      </div>
+    </div>
+
+    <div class="memory-panel__foot">每一张，都是我想和你重看的风景</div>
+  </section>
+
+  <!-- ============ 题字编辑弹窗 ============ -->
+  <div class="dedication-editor" id="dedication-editor" role="dialog" aria-modal="true" aria-labelledby="dedication-editor-title">
+    <div class="dedication-editor__scrim" id="dedication-editor-scrim"></div>
+    <div class="dedication-editor__card">
+      <div class="dedication-editor__head">
+        <div>
+          <div class="eyebrow">Just for you</div>
+          <h2 id="dedication-editor-title">写给 TA 的落款</h2>
+        </div>
+        <button class="round-close" id="dedication-editor-close" type="button" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <div class="dedication-editor__body">
+        <label class="dedication-editor__label" for="dedication-input">称呼 / 名字</label>
+        <textarea id="dedication-input" rows="3" placeholder="例如：亲爱的、小雪、致我最爱的人…" spellcheck="false"></textarea>
+        <div class="dedication-editor__meta">
+          <span>支持中文 · 字数不限（过长会自动缩小，不会挡住圣诞树）</span>
+          <span id="dedication-count">0 字</span>
+        </div>
+        <div class="dedication-editor__preview">
+          <span class="dedication-editor__preview-label">效果预览</span>
+          <div class="dedication">
+            <div class="dedication__label">For you · 只为你</div>
+            <div class="dedication__row">
+              <span class="dedication__to">To</span><span class="dedication__colon">:</span>
+              <span class="dedication__name" id="dedication-preview-name">亲爱的</span>
+            </div>
+            <div class="dedication__line" aria-hidden="true"><span></span><i>✦</i><span></span></div>
+            <div class="dedication__foot">Merry Christmas · <span data-year></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="dedication-editor__foot">
+        <button class="text-action" id="dedication-editor-save" type="button">刻上这棵树 <span aria-hidden="true">↗</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 大图查看器 ============ -->
+  <div class="photo-viewer" id="photo-viewer" role="dialog" aria-modal="true" aria-labelledby="viewer-title">
+    <div class="photo-viewer__backdrop"></div>
+    <div class="photo-viewer__stage">
+      <div class="photo-viewer__halo" aria-hidden="true"></div>
+      <div class="photo-viewer__orbit" aria-hidden="true"><i></i><i></i><i></i></div>
+
+      <div class="photo-viewer__card" id="viewer-card">
+        <div class="photo-viewer__mat"><img id="focus-image" alt="回忆照片"></div>
+        <div class="photo-viewer__sheen" aria-hidden="true"></div>
+        <span class="photo-viewer__corner photo-viewer__corner--tl" aria-hidden="true"></span>
+        <span class="photo-viewer__corner photo-viewer__corner--tr" aria-hidden="true"></span>
+        <span class="photo-viewer__corner photo-viewer__corner--bl" aria-hidden="true"></span>
+        <span class="photo-viewer__corner photo-viewer__corner--br" aria-hidden="true"></span>
+      </div>
+
+      <div class="photo-viewer__caption">
+        <p>A moment to keep</p>
+        <div class="photo-viewer__title">
+          <h2 id="viewer-title" title="点击修改这行字">圣诞回忆</h2>
+          <button class="photo-viewer__edit" id="viewer-edit" type="button" aria-label="修改标题" title="修改标题">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>
+          </button>
+          <input class="photo-viewer__title-input" id="viewer-title-input" type="text" maxlength="40" hidden aria-label="照片标题">
+        </div>
+        <p id="viewer-desc">有些光，只想与你一起收藏。</p>
+      </div>
+    </div>
+    <div class="photo-viewer__counter"><b id="viewer-index">01</b><i></i><span id="viewer-total">01</span></div>
+    <button class="photo-viewer__nav photo-viewer__nav--prev" id="viewer-prev" type="button" aria-label="上一张">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <button class="photo-viewer__nav photo-viewer__nav--next" id="viewer-next" type="button" aria-label="下一张">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <div class="photo-viewer__hint"><span></span><b class="hint-desktop">← → 翻页 · 空格 幻灯片 · D 下载 · 点标题改字 · 点照片 / Esc 收起</b><b class="hint-touch">左右滑动翻页 · 轻点或下滑收起 · 点标题改字</b><b class="hint-gesture">握拳 / 捏合收起 · 挥手切换</b><span></span></div>
+    <button class="photo-viewer__close" id="viewer-close" type="button" aria-label="关闭">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+
+  <!-- ============ OK 手势：中央随机文案 ============ -->
+  <div class="wish-quote" id="wish-quote" aria-live="polite">
+    <div class="wish-quote__ornament" aria-hidden="true"><span></span><i>✦</i><span></span></div>
+    <p class="wish-quote__text" id="wish-quote-text"></p>
+    <div class="wish-quote__en" id="wish-quote-en"></div>
+  </div>
+
+  <!-- ============ 点亮演出 ============ -->
+  <button class="show-btn" id="show-btn" type="button" title="点亮演出（S）" aria-label="播放点亮演出">
+    <span aria-hidden="true">✦</span> 演出
+  </button>
+
+  <!-- ============ 配色主题切换 ============ -->
+  <button class="theme-btn" id="theme-btn" type="button" title="切换配色（T）" aria-label="切换配色主题">
+    <span class="theme-btn__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    <span id="theme-name">鎏金</span>
+  </button>
+
+  <!-- ============ 照片加载进度 ============ -->
+  <div class="photo-loading" id="photo-loading" role="status" aria-live="polite">
+    <i class="photo-loading__spin"></i>
+    <span id="photo-loading-text">正在挂上照片…</span>
+  </div>
+
+  <!-- ============ 快捷操作（不开启摄像头也能玩） ============ -->
+  <div class="quick-actions" id="quick-actions" role="group" aria-label="快捷操作">
+    <button type="button" id="btn-wish" class="qa-btn" aria-label="许个愿">许个愿</button>
+    <button type="button" id="btn-firework" class="qa-btn" aria-label="放烟花">放烟花</button>
+    <button type="button" id="btn-finale" class="qa-btn qa-btn--primary" aria-label="收下祝福">收下祝福</button>
+  </div>
+
+  <!-- ============ Toast ============ -->
+  <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"><span class="toast__star" id="toast-star" aria-hidden="true">✦</span><span id="toast-text"></span></div>
+
+  <!-- ============ 首次进入引导卡（只显示一次，可关闭） ============ -->
+  <aside class="welcome-card" id="welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+    <button class="welcome-card__close" id="welcome-close" type="button" aria-label="关闭引导">×</button>
+    <div class="welcome-card__eyebrow" aria-hidden="true">✦ 欢迎来到这棵树</div>
+    <h2 id="welcome-title">几秒钟，学会点亮它</h2>
+    <div class="welcome-card__grid">
+      <div class="welcome-card__item"><b>握拳</b><span>粒子聚成树</span></div>
+      <div class="welcome-card__item"><b>张开</b><span>散开 · 缩放</span></div>
+      <div class="welcome-card__item"><b>旋掌</b><span>转动圣诞树</span></div>
+      <div class="welcome-card__item"><b>指尖</b><span>牵引星光</span></div>
+      <div class="welcome-card__item"><b>OK</b><span>心愿文案</span></div>
+      <div class="welcome-card__item"><b>比耶</b><span>夜空烟花</span></div>
+      <div class="welcome-card__item"><b>点赞</b><span>点亮全场</span></div>
+      <div class="welcome-card__item"><b>挥手</b><span>召唤流星雨</span></div>
+    </div>
+    <div class="welcome-card__tip">
+      <span class="welcome-card__tip-icon" aria-hidden="true">◉</span>
+      <div><b>指尖就是鼠标：</b>食指指向任意按钮（包括右上角「净屏观赏」），再捏合一下就能按下。<b>想安静看树？</b>指向「净屏观赏」捏合，或按 P，所有提示都会隐去，只留星光、照片与心愿。</div>
+    </div>
+    <div class="welcome-card__foot">摄像头开着时，做任意手势这张卡会自动收起 · 没有摄像头也能玩：点右下角「许个愿」「放烟花」「收下祝福」，打开「回忆」就能把照片挂上树 · 摄像头画面只在本机处理，不会上传</div>
+  </aside>
+
+  <!-- ============ 净屏观赏：退出按钮（仅净屏态显示） ============ -->
+  <button class="cinema-exit" id="cinema-exit" type="button" title="退出净屏观赏" aria-label="退出净屏观赏">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    <span>退出观赏</span>
+  </button>
+
+  <!-- ============ 开场 · 请帖 ============ -->
+  <section class="intro" id="intro" role="dialog" aria-modal="true" aria-labelledby="invite-title">
+    <div class="intro__shade" aria-hidden="true"></div>
+    <div class="invite" id="invite">
+      <div class="invite__frame" aria-hidden="true"></div>
+      <div class="invite__seal" aria-hidden="true">
+        <span class="invite__seal-ring"></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"><path d="M12 2.6l2.45 5.05 5.55.78-4.02 3.9.95 5.52L12 15.24l-4.93 2.61.95-5.52L4 8.43l5.55-.78L12 2.6z"/></svg>
+      </div>
+
+      <div class="invite__content">
+        <div class="invite__eyebrow"><span></span>Christmas Gift · <span data-year></span><span></span></div>
+        <div class="invite__to" id="invite-to">致 &nbsp;亲爱的你</div>
+        <h1 class="invite__title" id="invite-title">这是一份<br><em>给你的圣诞礼物</em></h1>
+        <div class="invite__rule" aria-hidden="true"><i>✦</i></div>
+        <p class="invite__lead">星光、回忆，和一整棵会发光的树，<br>都已经装进去了。<b>请签收。</b></p>
+        <p class="invite__msg" id="invite-msg" hidden></p>
+
+        <div class="invite__actions">
+          <button class="btn btn--primary" id="start-camera" type="button">
+            <span class="btn__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2.5" y="6.5" width="13" height="11" rx="2"/><path d="M15.5 10l6-3v10l-6-3z"/></svg>
+            </span>
+            <span class="btn__copy"><b id="start-camera-label">签收礼物</b><small>开启摄像头 · 用手势拆开</small></span>
+            <span class="btn__arrow" aria-hidden="true">→</span>
+          </button>
+          <button class="btn btn--ghost" id="start-demo" type="button">先不开启摄像头 · 直接拆开</button>
+        </div>
+
+        <div class="load-status" id="load-status" role="status" aria-live="polite"><i aria-hidden="true"></i><span id="load-status-text">正在准备星光…</span></div>
+
+        <ul class="intro__legend" aria-label="手势说明">
+          <li><span class="legend-dot" aria-hidden="true"></span>握拳 · 聚合成树</li>
+          <li><span class="legend-dot" aria-hidden="true"></span>张开 · 散开缩放</li>
+          <li><span class="legend-dot" aria-hidden="true"></span>旋掌 · 顺逆时针转动</li>
+          <li><span class="legend-dot" aria-hidden="true"></span>指尖 · 牵引星光，指向按钮捏合点击</li>
+          <li><span class="legend-dot" aria-hidden="true"></span>OK · 星光四散，浮现心愿</li>
+          <li><span class="legend-dot" aria-hidden="true"></span>比耶 · 烟花绽放</li>
+          <li><span class="legend-dot" aria-hidden="true"></span>点赞 · 点亮全场</li>
+          <li><span class="legend-dot" aria-hidden="true"></span>挥手 · 召唤流星雨</li>
+        </ul>
+
+        <div class="invite__foot"><span aria-hidden="true">✦</span>摄像头画面仅在本机处理 · 不上传不存储</div>
+      </div>
+
+      <div class="invite__sign" id="invite-sign">—— 你的圣诞老人 · <span data-year></span> 冬夜</div>
+    </div>
+
+    <div class="intro__coordinates" aria-hidden="true">
+      <span>25° N · 121° E</span>
+      <span>MADE WITH LOVE · FOR YOU</span>
+    </div>
+    <div class="intro__scroll" aria-hidden="true"><span></span>made a wish for you<span></span></div>
+  </section>
+
+</main>
+
+<!-- ============ PWA：新版本就绪提示（仅非首次安装、新 SW 安装完成时显示） ============ -->
+<button class="sw-update" id="sw-update" type="button" aria-label="发现新版本，点击刷新页面" hidden>✦ 发现新版本 · 点击刷新</button>
+
+<!-- ============ PWA：iOS Safari 安装引导弹层（iOS 不触发 beforeinstallprompt） ============ -->
+<div class="ios-install" id="ios-install" role="dialog" aria-modal="true" aria-labelledby="ios-install-title" hidden>
+  <div class="ios-install__card">
+    <button class="ios-install__close" id="ios-install-close" type="button" aria-label="关闭安装引导">×</button>
+    <div class="ios-install__eyebrow">Add to Home Screen</div>
+    <h2 class="ios-install__title" id="ios-install-title">把圣诞树装到主屏幕</h2>
+    <ol class="ios-install__steps">
+      <li>点 Safari 底部工具栏的「分享」按钮 <span aria-hidden="true">（方框 ↑）</span></li>
+      <li>在菜单里向下滑，找到并点「添加到主屏幕」</li>
+      <li>点右上角「添加」，桌面就会出现一棵圣诞树</li>
+    </ol>
+    <button class="ios-install__ok" id="ios-install-ok" type="button">知道了</button>
+  </div>
+</div>
+
+<script>
+  /* 立即填上当前年份，避免首屏出现空白或闪烁；app.js 也会兜底填充 [data-year] */
+  (function () {
+    var y = String(new Date().getFullYear());
+    var nodes = document.querySelectorAll("[data-year]");
+    for (var i = 0; i < nodes.length; i++) nodes[i].textContent = y;
+  })();
+</script>
+<script type="module" src="./app.js"></script>
+<script>
+  /* PWA：注册 Service Worker + 更新提示 + 「安装到桌面」/ iOS 安装引导（全部静默失败，不产生控制台错误） */
+  (function () {
+    var installBtn = document.getElementById("btn-install");
+    var deferredPrompt = null;
+    var standalone =
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+      window.navigator.standalone === true;
+
+    var ua = navigator.userAgent || "";
+    var isIOS =
+      /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    var isSafari =
+      isIOS && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|MicroMessenger|QQ\//.test(ua);
+
+    function hideInstall() {
+      if (installBtn) installBtn.hidden = true;
+    }
+
+    function toast(msg) {
+      var box = document.getElementById("toast");
+      var text = document.getElementById("toast-text");
+      if (!box || !text) return;
+      text.textContent = msg;
+      box.classList.add("is-visible");
+      window.clearTimeout(toast._timer);
+      toast._timer = window.setTimeout(function () {
+        box.classList.remove("is-visible");
+      }, 2800);
+    }
+
+    /* ---------------- Service Worker 注册与更新提示 ---------------- */
+    var swUpdateBtn = document.getElementById("sw-update");
+    var swReg = null;
+    var swReloading = false;
+    var lastUpdateCheck = Date.now();
+    var UPDATE_CHECK_INTERVAL = 10 * 60 * 1000;
+
+    function showUpdate() {
+      if (!swUpdateBtn) return;
+      // 只有已被旧版本 SW 接管的页面才提示更新：首次安装不打扰
+      if (!navigator.serviceWorker || !navigator.serviceWorker.controller) return;
+      if (swReloading) return;
+      swUpdateBtn.hidden = false;
+    }
+
+    function trackWorker(worker) {
+      if (!worker) return;
+      worker.addEventListener("statechange", function () {
+        if (worker.state === "installed" && navigator.serviceWorker.controller) {
+          showUpdate();
+        }
+      });
+    }
+
+    if (
+      "serviceWorker" in navigator &&
+      (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")
+    ) {
+      navigator.serviceWorker.addEventListener("controllerchange", function () {
+        if (!swReloading) return;
+        swReloading = false;
+        location.reload();
+      });
+
+      if (swUpdateBtn) {
+        swUpdateBtn.addEventListener("click", function () {
+          if (swUpdateBtn.disabled) return;
+          swUpdateBtn.disabled = true;
+          swUpdateBtn.textContent = "正在更新…";
+          swUpdateBtn.setAttribute("aria-label", "正在更新，请稍候");
+          try {
+            if (swReg && swReg.waiting) {
+              swReloading = true;
+              swReg.waiting.postMessage({ type: "SKIP_WAITING" });
+              // 兜底：若 controllerchange 迟迟未到，2.5s 后直接刷新
+              window.setTimeout(function () {
+                if (swReloading) location.reload();
+              }, 2500);
+            } else {
+              location.reload();
+            }
+          } catch (err) {
+            location.reload();
+          }
+        });
+      }
+
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("./sw.js")
+          .then(function (reg) {
+            swReg = reg;
+            lastUpdateCheck = Date.now();
+            if (reg.waiting && navigator.serviceWorker.controller) showUpdate();
+            if (reg.installing) trackWorker(reg.installing);
+            reg.addEventListener("updatefound", function () {
+              trackWorker(reg.installing);
+            });
+          })
+          .catch(function () {});
+      });
+
+      // 页面回到前台时静默检查更新（最多每 10 分钟一次）
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState !== "visible") return;
+        if (!swReg) return;
+        if (Date.now() - lastUpdateCheck < UPDATE_CHECK_INTERVAL) return;
+        lastUpdateCheck = Date.now();
+        try {
+          var p = swReg.update();
+          if (p && p.catch) p.catch(function () {});
+        } catch (err) {
+          /* 静默 */
+        }
+      });
+    }
+
+    /* ---------------- 安装到桌面：Chromium 走 prompt，iOS Safari 走引导弹层 ---------------- */
+    window.addEventListener("beforeinstallprompt", function (event) {
+      event.preventDefault();
+      deferredPrompt = event;
+      if (installBtn && !standalone) installBtn.hidden = false;
+    });
+
+    // iOS Safari 不触发 beforeinstallprompt：直接显示「安装」按钮，点击后展示图文引导
+    if (installBtn && isSafari && !standalone) installBtn.hidden = false;
+
+    var iosModal = document.getElementById("ios-install");
+    var iosClose = document.getElementById("ios-install-close");
+    var iosOk = document.getElementById("ios-install-ok");
+    var iosReturnFocus = null;
+
+    function openIosGuide() {
+      if (!iosModal) return;
+      iosReturnFocus = document.activeElement;
+      iosModal.hidden = false;
+      try {
+        document.documentElement.style.overflow = "hidden";
+      } catch (err) {}
+      if (iosClose && iosClose.focus) iosClose.focus();
+    }
+
+    function closeIosGuide() {
+      if (!iosModal || iosModal.hidden) return;
+      iosModal.hidden = true;
+      try {
+        document.documentElement.style.overflow = "";
+      } catch (err) {}
+      var target = iosReturnFocus || installBtn;
+      iosReturnFocus = null;
+      if (target && target.focus) {
+        try {
+          target.focus();
+        } catch (err) {}
+      }
+    }
+
+    if (iosModal) {
+      if (iosClose) iosClose.addEventListener("click", closeIosGuide);
+      if (iosOk) iosOk.addEventListener("click", closeIosGuide);
+      iosModal.addEventListener("click", function (event) {
+        if (event.target === iosModal) closeIosGuide();
+      });
+      document.addEventListener("keydown", function (event) {
+        if (iosModal.hidden) return;
+        if (event.key === "Escape" || event.key === "Esc") {
+          event.preventDefault();
+          closeIosGuide();
+        }
+      });
+    }
+
+    if (installBtn) {
+      installBtn.addEventListener("click", function () {
+        if (deferredPrompt) {
+          var promptEvent = deferredPrompt;
+          deferredPrompt = null;
+          hideInstall();
+          try {
+            promptEvent.prompt();
+            if (promptEvent.userChoice && promptEvent.userChoice.then) {
+              promptEvent.userChoice
+                .then(function (choice) {
+                  if (choice && choice.outcome === "accepted") {
+                    toast("已安装到桌面 · 下次从桌面直接打开 ✦");
+                  }
+                })
+                .catch(function () {});
+            }
+          } catch (err) {
+            /* 安装提示不可用：保持安静 */
+          }
+          return;
+        }
+        if (isSafari && !standalone && iosModal) {
+          openIosGuide();
+          return;
+        }
+        hideInstall();
+      });
+    }
+
+    window.addEventListener("appinstalled", function () {
+      deferredPrompt = null;
+      hideInstall();
+      toast("已安装到桌面 · 下次从桌面直接打开 ✦");
+    });
+  })();
+</script>
+</body>
+</html>

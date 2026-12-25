@@ -1,0 +1,50 @@
+{
+  "id": "./",
+  "name": "A Christmas Wish · 圣诞的心愿",
+  "short_name": "圣诞心愿",
+  "description": "一棵会发光的 3D 圣诞树：许下心愿、把回忆挂上枝头，还能用手势点亮星光、烟花与流星雨。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./index.html?source=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#030b08",
+  "theme_color": "#030b08",
+  "categories": ["entertainment", "photo", "lifestyle"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "直接拆开",
+      "short_name": "拆礼物",
+      "description": "跳过等待，直接打开圣诞树",
+      "url": "./index.html?source=pwa",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "name": "a-christmas-wish",
+  "version": "1.0.0",
+  "description": "会呼吸的 3D 圣诞树照片墙：MediaPipe 纯手势操控、火漆请帖开场与光幕揭示、极光流星雪夜庭院、专属礼物链接与二维码制作器，隐私全本地、PWA 离线可用",
+  "license": "MIT",
+  "private": false,
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "build": "node scripts/build.mjs",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:pwa": "playwright test tests/e2e/pwa.spec.js",
+    "test:all": "npm run test && npm run test:e2e",
+    "lint:js": "node scripts/check-syntax.mjs"
+  },
+  "keywords": [
+    "threejs",
+    "mediapipe",
+    "webgl",
+    "christmas-tree",
+    "hand-gesture",
+    "particles",
+    "shader"
+  ],
+  "engines": {
+    "node": ">=16"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "esbuild": "0.28.2",
+    "vitest": "^5.1.2"
+  }
+}
