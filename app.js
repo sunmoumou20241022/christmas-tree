@@ -2683,6 +2683,8 @@ bus.on("photo:caption", (rec) => {
 renderMemory();
 
 function openMemory() {
+  // 相册与欢迎引导卡都停靠在右侧，重叠时会互相遮挡：打开相册即视为已了解引导（不抢焦点，交给下方 pushDialog）
+  dismissWelcome(false);
   els.memoryPanel.classList.add("is-open");
   els.memoryScrim.classList.add("is-open");
   root.classList.add("panel-open");
@@ -3989,7 +3991,17 @@ window.addEventListener("pagehide", () => { stopStream(stream); stream = null; }
 
 // 手势训练师：初始化面板 + 顶栏入口
 initTrainer();
-$("trainer-btn").addEventListener("click", showTrainer);
+$("trainer-btn").addEventListener("click", () => {
+  // 训练面板同样在右侧展开，先收起欢迎引导卡避免两卡叠放互相遮挡
+  dismissWelcome(false);
+  showTrainer();
+});
+
+// 装饰性 SVG 对辅助技术隐藏（按钮本身已有可见文字或 aria-label，避免读屏把图标当无名图形再念一遍）
+document.querySelectorAll("button svg:not([aria-hidden]), a svg:not([aria-hidden])").forEach((svg) => {
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+});
 
 // 净屏观赏：顶栏按钮 + 右上角退出按钮（看得见的入口，不必记快捷键）
 function enterCinema() {

@@ -15,7 +15,7 @@
  *       旧版本缓存在 activate 阶段会被自动清理。
  */
 
-const VERSION = "xmas-v13";
+const VERSION = "xmas-v14";
 const CACHE_PREFIX = "xmas-";
 const CACHE_NAME = VERSION;
 

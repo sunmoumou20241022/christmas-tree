@@ -1273,10 +1273,15 @@ function buildYard() {
   const PINES = 32;
   const pineDefs = [];
   for (let i = 0; i < PINES; i++) {
-    const phi = (i / PINES) * Math.PI * 2 + rand(-0.08, 0.08);
+    const rawPhi = (i / PINES) * Math.PI * 2 + rand(-0.08, 0.08);
     // 近排 / 远排交错，远近各有一层松林，轮廓才有纵深
-    let rad = i % 2 === 0 ? rand(11.5, 16.5) : rand(17, 27);
-    if (Math.abs(phi) < 0.55 && rad < 16.5) rad = rand(17, 25);   // 正前方留出视线通道
+    const rad = i % 2 === 0 ? rand(11.5, 16.5) : rand(17, 27);
+    // 正前方 ±52° 视线走廊内不留树：竖屏手机相机会后退到 30 以外、入场运镜也会穿行其间，
+    // 原先推到「半径 17–25」的前排树反而会插到镜头与主树之间。把这一段松树平移到两侧翼区，
+    // 森林密度不变，手机与桌面任何机位下主树正前方都不挡视线。
+    const phi = Math.abs(rawPhi) < 0.9
+      ? (rawPhi < 0 ? -1 : 1) * (0.95 + (Math.abs(rawPhi) / 0.9) * 1.15)
+      : rawPhi;
     const far = rad > 17;
     const sc = rand(0.74, 1.06) * (far ? 1.28 : 1.0);
     pineDefs.push({ phi, rad, sc, yaw: rand(0, 6.28), x: Math.sin(phi) * rad, z: Math.cos(phi) * rad, bright: rand(0.84, 1.06), sx: rand(0.86, 1.1), sy: rand(0.82, 1.22), sz: rand(0.86, 1.1) });

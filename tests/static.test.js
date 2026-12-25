@@ -86,6 +86,18 @@ describe("index.html 页面契约", () => {
     expect(html).not.toMatch(/fonts\.gstatic\.com/);
   });
 
+  it("社交分享卡片使用干净的 preview.png，不引用 photos/ 私人照片且本地文件存在", () => {
+    const ogImage = metas.find((a) => (a.property || "").toLowerCase() === "og:image");
+    const twImage = metas.find((a) => (a.name || "").toLowerCase() === "twitter:image");
+    expect(ogImage && ogImage.content, "缺少 og:image").toBeTruthy();
+    expect(twImage && twImage.content, "缺少 twitter:image").toBeTruthy();
+    for (const u of [ogImage.content, twImage.content]) {
+      expect(u, `分享卡片不应引用 photos/ 下的照片: ${u}`).not.toMatch(/\/photos\/[^/]+\.(jpe?g|png|webp)/i);
+      expect(u, `分享卡片应指向 preview.png: ${u}`).toMatch(/\/preview\.png$/i);
+    }
+    expect(exists("preview.png"), "仓库根目录应存在 preview.png 作为分享封面").toBe(true);
+  });
+
   it("所有 <script src> / <link href> 资源均为相对路径（外链除外）", () => {
     const urls = [
       ...scripts.map((a) => a.src).filter(Boolean),
@@ -122,6 +134,23 @@ describe("styles.css 可读性与动效偏好", () => {
 
   it("包含 prefers-reduced-motion 媒体查询", () => {
     expect(cssNoComments).toMatch(/prefers-reduced-motion\s*:\s*reduce/);
+  });
+
+  it("深色主题声明 color-scheme: dark、按钮触控无延迟、弹层滚动防穿透", () => {
+    expect(cssNoComments).toMatch(/:root\s*\{[^}]*color-scheme\s*:\s*dark/);
+    expect(cssNoComments).toMatch(/touch-action\s*:\s*manipulation/);
+    expect(cssNoComments).toMatch(/overscroll-behavior\s*:\s*contain/);
+  });
+
+  it("输入框占位文字对比度达标（透明度不低于 0.48，避免深底浅字不足 4.5:1）", () => {
+    const blocks = cssNoComments.match(/[^{}]*::placeholder\s*\{[^}]*\}/g) || [];
+    expect(blocks.length).toBeGreaterThan(0);
+    for (const block of blocks) {
+      const colorDecl = /(?:^|[;\s{])color\s*:\s*([^;}]+)/i.exec(block);
+      if (!colorDecl) continue;
+      const m = /rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*([\d.]+)\s*\)/.exec(colorDecl[1]);
+      if (m) expect(Number(m[1]), `占位文字透明度过低: ${block.trim()}`).toBeGreaterThanOrEqual(0.48);
+    }
   });
 });
 
@@ -396,6 +425,13 @@ describe("PWA 离线页与图标", () => {
       if (bw !== w || bh !== h) problems.push(`${rel} 尺寸应为 ${w}x${h}，实际 ${bw}x${bh}`);
     }
     expect(problems, problems.join("；")).toEqual([]);
+  });
+});
+
+describe("辅助功能标签契约", () => {
+  it("训练师引擎下拉框具有可访问名称 aria-label", () => {
+    const src = read("gesture-learn.js");
+    expect(src).toMatch(/<select[^>]*id="trainer-engine"[^>]*aria-label="[^"]+"/);
   });
 });
 

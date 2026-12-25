@@ -53,6 +53,7 @@
 /* ---------- 设计变量 ---------- */
 
 :root {
+  color-scheme: dark;
   --night: #030b08;
   --night-2: #07130f;
   --ivory: #f8f0dd;
@@ -394,7 +395,7 @@ a {
 
 .input::placeholder,
 .textarea::placeholder {
-  color: rgba(248, 240, 221, 0.3);
+  color: rgba(248, 240, 221, 0.52);
 }
 
 .input:hover,

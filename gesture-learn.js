@@ -511,7 +511,7 @@ export function initTrainer() {
       </div>
       <div class="trainer__tools">
         <label class="trainer__switch"><input type="checkbox" id="trainer-takeover"><span></span>ML 接管圣诞树</label>
-        <select class="trainer__select" id="trainer-engine">
+        <select class="trainer__select" id="trainer-engine" aria-label="手势识别模型引擎">
           <option value="knn">k-NN 即时</option>
           <option value="nn">神经网络</option>
         </select>

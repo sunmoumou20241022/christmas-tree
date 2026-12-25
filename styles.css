@@ -46,6 +46,7 @@
 }
 
 :root {
+  color-scheme: dark;
   --night: #030b08;
   --night-2: #07130f;
   --ivory: #f8f0dd;
@@ -101,6 +102,12 @@ button {
   font: inherit;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* 触屏按钮/链接关闭双击缩放延迟，同时不拦截画布上的拖拽与双指旋转 */
+button,
+a[href] {
+  touch-action: manipulation;
 }
 
 button:focus-visible,
@@ -904,6 +911,7 @@ svg {
 
 .memory-panel__body {
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 20px 25px 24px;
   scrollbar-width: thin;
   scrollbar-color: rgba(218, 181, 114, 0.22) transparent;
@@ -1030,7 +1038,7 @@ textarea {
 }
 
 textarea::placeholder {
-  color: rgba(248, 240, 221, 0.25);
+  color: rgba(248, 240, 221, 0.52);
 }
 
 textarea:focus {
@@ -2051,7 +2059,13 @@ textarea:focus {
   justify-content: center;
   overflow: hidden;
   border-radius: 999px;
-  transition: transform 400ms var(--ease-out), background 300ms, border-color 300ms, color 300ms, opacity 300ms;
+  transition: transform 240ms var(--ease-out), background 240ms, border-color 240ms, color 240ms, opacity 240ms;
+}
+
+/* 按压即时反馈（设计工程规范：按钮需让人立刻感知「按到了」；特异性高于 hover 抬升） */
+.btn:active,
+.btn.btn--primary:active {
+  transform: scale(0.98);
 }
 
 .btn__icon {
@@ -3547,7 +3561,7 @@ textarea:focus {
   outline: none;
   transition: border-color 220ms, box-shadow 220ms;
 }
-.dedication-editor textarea::placeholder { color: rgba(248, 240, 221, 0.28); }
+.dedication-editor textarea::placeholder { color: rgba(248, 240, 221, 0.52); }
 .dedication-editor textarea:focus {
   border-color: var(--gold-dim);
   box-shadow: 0 0 0 3px rgba(217, 179, 112, 0.09);
@@ -3711,6 +3725,7 @@ textarea:focus {
 .trainer__body {
   padding: 13px 14px 15px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--gold-dim) transparent;
 }

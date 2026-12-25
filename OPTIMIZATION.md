@@ -1692,3 +1692,39 @@ A/B 对照：`?nopreboot=1`（点进入才开始建）实测构建 114 ms + 预�
 | 真实零照片流程 | 浏览器拦截 `/api/photos` 与 `photos.json` 返回 `{photos:[]}`，点击「直接拆开」 | 加载浮层正常隐藏、计数 `00`、主按钮正常显示、页面零报错，新封面无任何人像照片 |
 | 生产构建 | `npm run build` | 通过，`dist/photos/` 仅含空清单，无私人图片 |
 | 历史与线上 | 强推后检查 git 树、Pages 静态文件与旧照片 URL | 分支历史不再含 `photos/*.jpg`，Pages 只发空清单，旧照片链接返回 404 |
+
+---
+
+## 三十三、公开仓库删库重建收尾 + 引入外部专业 Skill 的细节打磨（xmas-v14）
+
+### 33.1 服务端历史彻底清除（承接 32 节）
+- 用户最终选择删库重建，在本人浏览器删除旧仓库后，由 `backups/rebuild-clean-repo.mjs` 自动重建同名公开仓库。
+- 解决 GitHub 空仓库（`auto_init:false`）直接 POST `/git/blobs` 返回 `409 Git Repository is empty` 的限制：先通过 Contents API 写入 `{ "photos": [] }` 占位提交初始化 Git 数据库，再用 Git Database API 上传干净的压扁根提交 `1c6920b`（61 个文件、0 张私人照片）并更新 `main` 引用。
+- 已验证：服务端旧提交对象与旧照片 raw 链接全部 404，公开 `/events` 无旧提交记录；GitHub Actions 在新提交上通过。
+
+### 33.2 引入的 7 个外部专业 Skill（均已安装至用户级 `~/.workbuddy-ai/skills/`）
+| Skill | 来源 | 本次承担的检查维度 |
+| --- | --- | --- |
+| `web-design-guidelines` | Vercel Labs | `color-scheme`、`touch-action`、弹层 `overscroll-behavior`、图标与标签规范 |
+| `frontend-design` | Anthropic 官方 | 视觉层次克制、空状态文案与行动引导、排版细节 |
+| `emil-design-eng` | Emil Kowalski | 按钮按压即时反馈、过渡时长与曲线、动效应回答用户动作 |
+| `accessibility` | Addy Osmani 团队 | WCAG 2.2：控件可访问名称、焦点可见性、占位文字对比度、24px 最小热区 |
+| `web-perf` | Cloudflare | 加载链路与运行时性能基线核验 |
+| `threejs-performance` | CloudAI Three.js Skills | 多 render pass 下真实 draw calls 测量（关闭 autoReset 统计）、DPR 与三角形预算 |
+| `webapp-testing` | Anthropic 官方 | Playwright 桌面 1440×900 / 手机 390×844 实拍走查与 DOM 焦点实测 |
+
+### 33.3 体检发现的实际问题与修复
+1. **社交分享卡片泄露私人文件名且为死链**：`index.html` 的 `og:image` / `twitter:image` 仍指向已删除的 `photos/IMG_20250307_182308.jpg`（返回 404，且 alt 写着「一张温暖的合照」）。改为无私人照片的新封面 `preview.png`，补充 `og:image:width/height`（1440×900）与场景 alt，并在静态测试中锁死「分享卡片不得引用 `/photos/` 图片」。
+2. **深色原生下拉框在 Windows 下易白底浅字**：`<html>` 未声明 `color-scheme: dark`（实测 computed `normal`）。在 `styles.css` 与 `maker.css` 的 `:root` 补上 `color-scheme: dark`，让原生 `<select>` 弹窗与滚动条按深色渲染。
+3. **触控与滚动穿透细节**：按钮/链接 `touch-action` 实测为 `auto`，改为 `touch-action: manipulation` 消除触屏双击延迟（不影响画布 OrbitControls）；相册列表与训练面板滚动容器补 `overscroll-behavior: contain` 防止滚到底穿透。
+4. **占位文字对比度不足 2.1:1**：相册链接 `textarea` 占位色透明度仅 `0.25`（合成对比度 2.10:1）、题字编辑 `0.28`（2.33:1）、制作器输入框 `0.3`，统一提升到 `rgba(248, 240, 221, 0.52)`（约 5:1，达 WCAG AA）。
+5. **欢迎引导卡与右侧面板互相遮挡**：实测打开「手势训练师」时，欢迎卡（`right:170px`）直接叠在训练面板上盖住控件。在打开相册 `openMemory()` 与点击训练师按钮时主动 `dismissWelcome(false)` 收起欢迎卡，且不抢后续弹层的焦点。
+6. **控件标签与图标播报**：训练师模型引擎 `<select>` 缺少可访问名称，补 `aria-label="手势识别模型引擎"`；统一给按钮/链接内装饰性 SVG 设置 `aria-hidden="true" focusable="false"`（避免读屏重复播报无名图形）。
+7. **手机竖屏前景松树遮挡主树**：松树落位原先只把正前方 ±31° 内 `rad<16.5` 的树推到半径 17–25，手机竖屏相机后退到 30+ 后，这些树反而插在镜头与主树之间（实拍 3.2s 画面正中一棵大松树挡树）。改为把正前方 ±52°（`0.9 rad`）内的松树方位角线性映射到两侧翼区（`0.95–2.1 rad`），森林密度与雪堆落位同步不变，手机入场与竖屏正前方全程无遮挡。
+8. **按压手感**：主按钮过渡由 `400ms/300ms` 收紧到 `240ms var(--ease-out)`，并补 `.btn:active`（含高特异性主按钮）`scale(0.98)` 按压即时反馈。
+
+### 33.4 验证结果
+- `npm run lint:js`：7/7 通过；`vitest`：47/47 通过（新增 4 项防回归断言）；`playwright test`：16/16 通过；`npm run build`：通过（产物哈希 `xmas-42fe6c07`，`dist/photos` 仅含 `photos.json`）。
+- 实测复核：手机入场第 3.2s 截图主树完整无遮挡；打开相册/训练师后欢迎卡自动收起无叠放；`color-scheme` 与 `touch-action` computed 值生效，装饰 SVG 漏标数降为 0。
+- 性能基线说明：3D 场景多 pass 渲染下单帧 CPU 耗时约 1.3–1.8ms，自适应 DPR（SwiftShader 下自动降至 0.72–0.86）已在工作，未对渲染管线做高风险改动。
+- Service Worker 源码版本升至 `xmas-v14`，同步更新 README PWA 说明。
