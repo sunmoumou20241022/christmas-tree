@@ -462,6 +462,10 @@ describe("main.js 主题与动态分辨率标记", () => {
 });
 
 describe("跨年心愿夜契约（newyear.js / 天灯 / 倒计时）", () => {
+  const html = read("index.html");
+  const cssNoComments = read("styles.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  const swText = () => read("sw.js");
+
   it("index.html 提供模式切换、倒计时 HUD 与心愿弹层，且心愿输入有字数上限", () => {
     expect(html).toContain('id="start-newyear"');
     expect(html).toContain('id="scene-mode-btn"');
