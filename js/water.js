@@ -78,9 +78,9 @@ const RiverShader = {
 };
 
 export function createWater(scene, renderer) {
-  const size = renderer.getSize(new THREE.Vector2());
-  const rtW = Math.max(512, Math.min(1280, Math.floor(size.x * 0.8)));
-  const rtH = Math.max(512, Math.min(1280, Math.floor(size.y * 0.8)));
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+  const rtW = Math.max(320, Math.min(1152, Math.floor(size.x * 0.85)));
+  const rtH = Math.max(256, Math.min(900, Math.floor(size.y * 0.85)));
 
   const geometry = new THREE.PlaneGeometry(1100, 700);
   const reflector = new Reflector(geometry, {
@@ -95,8 +95,21 @@ export function createWater(scene, renderer) {
   reflector.position.set(0, 0, -35); // 覆盖 z=-385 至 +315
   scene.add(reflector);
 
+  // 低性能设备可隔帧复用上一帧倒影纹理，显著降低软件渲染/低端 GPU 的绘制开销
+  let reflectionInterval = 1;
+  let reflectionTick = 0;
+  const baseBeforeRender = reflector.onBeforeRender;
+  reflector.onBeforeRender = function (r, s, c) {
+    reflectionTick += 1;
+    if (reflectionInterval > 1 && reflectionTick % reflectionInterval !== 1) return;
+    baseBeforeRender.call(this, r, s, c);
+  };
+
   return {
     mesh: reflector,
+    setReflectionInterval(n) {
+      reflectionInterval = Math.max(1, Math.floor(Number(n) || 1));
+    },
     update(dt, t, glowBoost = 0) {
       reflector.material.uniforms.uTime.value = t;
       reflector.material.uniforms.uGlowBoost.value = glowBoost;

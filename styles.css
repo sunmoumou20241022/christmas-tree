@@ -687,11 +687,6 @@ button:focus-visible, a:focus-visible {
   pointer-events: auto;
   transition: opacity 0.6s ease, visibility 0.6s ease;
 }
-.finale__actions.is-auto-hidden {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
 
 .zen-exit {
   position: absolute;

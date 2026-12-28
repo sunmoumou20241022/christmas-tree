@@ -7,7 +7,7 @@
  *   4. 手势模型 .task 与 .wasm：首次在线使用时按需缓存（cache-first），使手势功能可离线使用
  *   5. 激活时彻底清理旧版本缓存以及历史 xmas- 缓存，确保老访客不会再看到旧版页面
  */
-const VERSION = "nye-v2";
+const VERSION = "nye-v3";
 const CACHE_PREFIX = "nye-";
 const CACHE_NAME = VERSION;
 const RUNTIME_CACHE = `${VERSION}-runtime`;

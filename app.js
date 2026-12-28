@@ -87,21 +87,6 @@ function setZen(on) {
 // ---------------- 倒数与零点仪式 ----------------
 let cd = null; // { isReal, startedAtPerf, startedSim, lastShownNum, grandPlayed:Set }
 let autoTriggeredTarget = false;
-let finaleHideTimer = null;
-
-function updateFinaleActionsVisibility() {
-  const actions = $("finale-actions");
-  actions.classList.remove("is-auto-hidden");
-  clearTimeout(finaleHideTimer);
-  finaleHideTimer = setTimeout(() => {
-    if (phase === "midnight") actions.classList.add("is-auto-hidden");
-  }, 5200);
-}
-["pointermove", "pointerdown", "touchstart", "keydown"].forEach((ev) => {
-  window.addEventListener(ev, () => {
-    if (phase === "midnight") updateFinaleActionsVisibility();
-  }, { passive: true });
-});
 
 function startCountdown(isReal = false) {
   if (cd) return;
@@ -218,8 +203,6 @@ function runMidnight(isPreview = true) {
       }
     });
   }
-
-  updateFinaleActionsVisibility();
 }
 
 function leaveFinaleToLive() {
@@ -529,8 +512,6 @@ function frame(nowMs) {
     }
   }
 
-  if (cd) updateCountdownStep(dt);
-
   const pulseTarget = phase === "countdown" ? (cd && cd.lastShownNum <= 3 ? 1.0 : 0.62) : phase === "midnight" ? 0.75 : 0.0;
   const allowAmbient = phase !== "countdown";
   world.update(dt, simTime, { pulseTarget, allowAmbientFireworks: allowAmbient });
@@ -547,6 +528,13 @@ function frame(nowMs) {
   }
 }
 requestAnimationFrame(frame);
+
+// 倒数数字与真实零点触发由墙钟定时器驱动：即使低性能设备 GPU 帧耗时较长，10 秒仪式仍准点完成。
+setInterval(() => {
+  if (document.hidden) return;
+  if (cd) updateCountdownStep(0);
+  updateClock(performance.now());
+}, 100);
 
 // ---------------- PWA Service Worker ----------------
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "localhost")) {

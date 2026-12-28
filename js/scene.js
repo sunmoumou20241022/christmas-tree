@@ -21,7 +21,17 @@ export function createWorld({ canvas, onLaunchSound, onExplodeSound } = {}) {
     preserveDrawingBuffer: true,
     powerPreference: "high-performance",
   });
-  const maxDpr = Math.min(window.devicePixelRatio || 1, 2);
+  // 软件渲染器（如 CI 无 GPU 环境的 SwiftShader / llvmpipe）或显式 ?quality=low 时启用低负载画质
+  let softwareGL = false;
+  try {
+    const gl = renderer.getContext();
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const gpuName = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    softwareGL = /swiftshader|llvmpipe|software|basic render/i.test(gpuName);
+  } catch { /* 忽略驱动信息读取失败 */ }
+  const forceLow = new URLSearchParams(window.location.search).get("quality") === "low";
+  const lowQuality = softwareGL || forceLow;
+  const maxDpr = lowQuality ? 0.55 : Math.min(window.devicePixelRatio || 1, 2);
   renderer.setPixelRatio(maxDpr);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -79,6 +89,7 @@ export function createWorld({ canvas, onLaunchSound, onExplodeSound } = {}) {
   const sky = createSky(scene);
   const city = createCity(scene);
   const water = createWater(scene, renderer);
+  if (lowQuality) water.setReflectionInterval(2);
   const lanterns = createLanterns(scene);
 
   let skyFlash = 0;
@@ -129,6 +140,7 @@ export function createWorld({ canvas, onLaunchSound, onExplodeSound } = {}) {
     fireworks,
     sky,
     city,
+    lowQuality,
 
     update(dt, t, { pulseTarget = 0, allowAmbientFireworks = true } = {}) {
       pulse = THREE.MathUtils.lerp(pulse, pulseTarget, Math.min(1, dt * 3));
