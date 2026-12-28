@@ -1,17 +1,17 @@
 {
   "id": "./",
-  "name": "A Christmas Wish · 圣诞的心愿",
-  "short_name": "圣诞心愿",
-  "description": "一棵会发光的 3D 圣诞树：许下心愿、把回忆挂上枝头，还能用手势点亮星光、烟花与流星雨。",
+  "name": "江畔 2027 · 跨年烟花盛典",
+  "short_name": "江畔跨年",
+  "description": "在城市江畔迎接新年：楼宇灯光倒数、江面倒影、千盏心愿灯升空与零点巨型烟花。",
   "lang": "zh-CN",
   "dir": "ltr",
-  "start_url": "./index.html?source=pwa",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#030b08",
-  "theme_color": "#030b08",
-  "categories": ["entertainment", "photo", "lifestyle"],
+  "background_color": "#050b1a",
+  "theme_color": "#050b1a",
+  "categories": ["entertainment", "lifestyle"],
   "icons": [
     {
       "src": "./icons/icon-192.png",
@@ -30,21 +30,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
-    }
-  ],
-  "shortcuts": [
-    {
-      "name": "直接拆开",
-      "short_name": "拆礼物",
-      "description": "跳过等待，直接打开圣诞树",
-      "url": "./index.html?source=pwa",
-      "icons": [
-        {
-          "src": "./icons/icon-192.png",
-          "sizes": "192x192",
-          "type": "image/png"
-        }
-      ]
     }
   ]
 }

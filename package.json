@@ -1,7 +1,7 @@
 {
-  "name": "a-christmas-wish",
+  "name": "riverside-new-year-2027",
   "version": "1.0.0",
-  "description": "会呼吸的 3D 圣诞树照片墙：MediaPipe 纯手势操控、火漆请帖开场与光幕揭示、极光流星雪夜庭院、专属礼物链接与二维码制作器，隐私全本地、PWA 离线可用",
+  "description": "江畔跨年烟花盛典：都市天际线、跨江大桥、波光江面、孔明灯海、无人机编队与零点 2027 烟花，支持摄像头手势与全合成音效，本地隐私、PWA 离线可用",
   "license": "MIT",
   "private": false,
   "scripts": {
@@ -16,12 +16,13 @@
   },
   "keywords": [
     "threejs",
+    "new-year",
+    "fireworks",
+    "river-reflection",
+    "lantern",
     "mediapipe",
-    "webgl",
-    "christmas-tree",
     "hand-gesture",
-    "particles",
-    "shader"
+    "webgl"
   ],
   "engines": {
     "node": ">=16"

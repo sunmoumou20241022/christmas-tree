@@ -159,13 +159,15 @@ describe("server.js 静态服务与 API", () => {
     expect(text, "解压后的 sw.js 应包含 self.addEventListener").toContain("self.addEventListener");
   });
 
-  it("GET /gift.json 返回 no-cache", async () => {
-    const res = await rawRequest({ port: PORT, path: "/gift.json" });
+  it("GET /package.json 返回 no-cache JSON，旧 gift.json 已移除返回 404", async () => {
+    const res = await rawRequest({ port: PORT, path: "/package.json" });
     expect(res.status).toBe(200);
     expect(String(res.headers["cache-control"] || "")).toContain("no-cache");
     expect(String(res.headers["content-type"] || "")).toContain("application/json");
     const json = JSON.parse(res.body.toString("utf8"));
     expect(json && typeof json).toBe("object");
+    const legacy = await rawRequest({ port: PORT, path: "/gift.json" });
+    expect(legacy.status).toBe(404);
   });
 
   it("GET /icons/icon-192.png 返回 image/png 且 body 为 PNG 魔数开头", async () => {
