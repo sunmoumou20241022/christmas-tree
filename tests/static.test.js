@@ -460,3 +460,41 @@ describe("main.js 主题与动态分辨率标记", () => {
     expect(mainJs, "main.js 应包含 quality.scale 动态分辨率缩放").toMatch(/quality\.scale\b/);
   });
 });
+
+describe("跨年心愿夜契约（newyear.js / 天灯 / 倒计时）", () => {
+  it("index.html 提供模式切换、倒计时 HUD 与心愿弹层，且心愿输入有字数上限", () => {
+    expect(html).toContain('id="start-newyear"');
+    expect(html).toContain('id="scene-mode-btn"');
+    expect(html).toContain('id="nye-hud"');
+    expect(html).toContain('id="wish-dialog"');
+    expect(html).toContain('id="wish-text"');
+    expect(html).toMatch(/id="wish-text"[^>]*maxlength="40"|maxlength="40"[^>]*id="wish-text"/);
+    expect(html).toContain('id="wish-release"');
+    expect(html).toContain('id="wish-share"');
+  });
+
+  it("newyear.js 存在，安全处理用户心愿文本并支持 URL 模式参数", () => {
+    const ny = read("newyear.js");
+    expect(ny.length).toBeGreaterThan(5000);
+    expect(ny).toContain("export function initNewYear");
+    expect(ny).toContain("export function isNewYearMode");
+    expect(ny).toContain("textContent");
+    // 心愿文本不得通过 innerHTML 注入 DOM
+    expect(ny).not.toMatch(/innerHTML\s*=\s*[^;\n]*(?:cleanText|lastTypedWish|input\.value|item\.t)\b/);
+  });
+
+  it("newyear.js 已纳入 SW 预缓存与生产构建内联清单，心愿夜控件纳入净屏隐藏", () => {
+    expect(swText()).toContain('"./newyear.js"');
+    expect(swText()).toMatch(/const VERSION = "xmas-v(?:1[6-9]|[2-9]\d)"/);
+    expect(cssNoComments).toContain(".nye-hud");
+    expect(cssNoComments).toContain(".wish-dialog");
+    expect(cssNoComments).toMatch(/#experience\.is-cinema[^{}]*\.nye-hud[^{}]*\{[^}]*visibility:[ ]+hidden/);
+  });
+
+  it("礼物制作器支持跨年心愿灯模式并生成 mode=newyear 链接", () => {
+    const mh = read("maker.html");
+    const mj = read("maker.js");
+    expect(mh).toMatch(/name="mode"[^>]*value="newyear"|value="newyear"[^>]*name="mode"/);
+    expect(mj).toContain('url.searchParams.set("mode", "newyear")');
+  });
+});

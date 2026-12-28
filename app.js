@@ -4,6 +4,7 @@
 import { bootScene, prebootScene, isSceneReady, addPhoto, removePhoto, highlightPhoto, quality, playEntrance, nextTheme, getTheme, launchFireworks, startShow, triggerMeteorShower, setGestureFocus } from "./main.js";
 import { startAmbient, sfx, isMuted, setMuted, ensureCtx } from "./audio.js";
 import { gesture, photos, bus } from "./store.js";
+import { initNewYear, isNewYearMode, applyEntryModeBeforeScene, handleNewYearRevealDone, isWishDialogOpen, closeWishDialog } from "./newyear.js";
 import { recognize, applyTakeover, updateTrainer, initTrainer, showTrainer, resetRecognition, setPreviewMode, togglePreviewMode, config as learnConfig } from "./gesture-learn.js";
 
 console.log("✅ app.js loaded");
@@ -1733,7 +1734,7 @@ function watchActionPulses() {
     if (!viewerState.open) {
       startShow();
       sfx("ok");
-      showToast("👍 点赞 · 点亮全场，圣诞老人出发了", 2400);
+      showToast(isNewYearMode() ? "👍 点赞 · 万灯齐亮，新年好运" : "👍 点赞 · 点亮全场，圣诞老人出发了", 2400);
     }
   }
   if (gesture.wavePulse !== lastWavePulse) {
@@ -3641,6 +3642,7 @@ function enterExperience(withCamera) {
   perfMark("enter");
   popDialog(inviteDialog, false);
   bootScene();
+  applyEntryModeBeforeScene();
   perfMark("booted");
   if (!isSceneReady()) {
     // 预热还没结束（用户点得很快）：先留着请帖并提示「正在点亮…」，场景一就绪立刻开始，避免黑屏
@@ -3670,7 +3672,7 @@ function startOpening(withCamera) {
     root.classList.remove("is-revealed");
   }
   if (!isMuted()) startAmbient();
-  loadLocalPhotos();          // 根目录图片自动上树（无需手动删默认图/上传）
+  if (!isNewYearMode()) loadLocalPhotos();   // 跨年心愿夜不挂载树上相框，直接进入天灯暖场
   root.classList.toggle("is-live", withCamera);
   els.cameraPanel.classList.toggle("is-visible", withCamera);
   els.cameraPanel.classList.toggle("is-collapsed", !withCamera);
@@ -3683,7 +3685,7 @@ function startOpening(withCamera) {
 bus.on("reveal:done", ({ photoDoneAt = 0, now = 0, reduced = false } = {}) => {
   if (!enteredOnce) return;
   revealDoneAt = performance.now();
-  flushPhotoToast();
+  if (!isNewYearMode()) flushPhotoToast();
   const photoLeftMs = Math.max(0, (photoDoneAt - now) * 1000);
   if (!reduced) {
     root.classList.remove("is-opening");
@@ -3691,6 +3693,11 @@ bus.on("reveal:done", ({ photoDoneAt = 0, now = 0, reduced = false } = {}) => {
     setTimeout(() => root.classList.remove("is-revealed"), 2400);
   }
   const withCamera = enteredWithCamera;
+  if (isNewYearMode()) {
+    // 跨年心愿夜有专属暖场（天灯群、篝火与礼物心愿灯），不叠放「欢迎来到这棵树」引导卡
+    handleNewYearRevealDone();
+    return;
+  }
   setTimeout(() => {
     if (withCamera) showToast("摄像头已开启 · 握拳聚树；指尖指向按钮、捏合点击 ✦", 4000);
     else showToast("漫游模式 · 拖拽旋转，滚轮缩放，也可上传照片", 4000);
@@ -3970,12 +3977,13 @@ function closeCamera() {
 }
 
 els.startCamera.addEventListener("click", startCamera);
-els.startDemo.addEventListener("click", () => {
+function startDemoFlow() {
   if (giftSigning || demoStarting || enteredOnce) return;
   demoStarting = true;
   signGift();
   setTimeout(() => { demoStarting = false; enterExperience(false); }, reducedMotion() ? 150 : 680);
-});
+}
+els.startDemo.addEventListener("click", startDemoFlow);
 
 els.cameraToggle.addEventListener("click", () => {
   if (stream) {
@@ -4264,6 +4272,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   pruneDialogs();
   if (shareDialog && !shareDialog.hidden) { e.preventDefault(); closeShareDialog(); }
+  else if (isWishDialogOpen()) closeWishDialog();
   else if (shortcutOpen) closeShortcutSheet();
   else if (els.dedicationEditor.classList.contains("is-open")) closeDedicationEditor();
   else if (viewerState.open) closeViewer();
@@ -4544,13 +4553,14 @@ async function playFinale() {
 }
 
 /* ---- 无摄像头 / 手机用户也能参与：心愿、烟花、终章按钮（HTML 按需提供） ---- */
-if (els.btnWish) els.btnWish.addEventListener("click", () => { sfx("click"); showWishQuote(); });
+if (els.btnWish) els.btnWish.addEventListener("click", () => { if (isNewYearMode()) return; sfx("click"); showWishQuote(); });
 if (els.btnFirework) els.btnFirework.addEventListener("click", () => {
+  if (isNewYearMode()) return;
   sfx("click");
   launchFireworks(4);
   showToast("🎆 烟花已点亮夜空", 1800);
 });
-if (els.btnFinale) els.btnFinale.addEventListener("click", () => { sfx("ok"); playFinale(); });
+if (els.btnFinale) els.btnFinale.addEventListener("click", () => { if (isNewYearMode()) return; sfx("ok"); playFinale(); });
 window.__xmasFinale = playFinale;
 
 /* ---- 启动收尾：请帖焦点 / 恢复上传照片 / 个性化 ---- */
@@ -4559,6 +4569,7 @@ requestAnimationFrame(() => {
 });
 restoreUploadedPhotos();
 applyGiftPersonalization();
+initNewYear({ pushDialog, popDialog, startDemo: startDemoFlow });
 
 console.log("✅ 全部交互已绑定");
 

@@ -58,6 +58,32 @@
           </div>
 
           <fieldset class="themes">
+            <legend>礼物类型</legend>
+            <div class="themes__grid">
+              <label class="theme-opt">
+                <input type="radio" name="mode" value="tree" checked>
+                <span class="theme-opt__card">
+                  <span class="theme-opt__swatch" style="--sw: linear-gradient(135deg, #0f5132 0%, #2e8b57 42%, #ffd27a 78%, #ffb347 100%)" aria-hidden="true"></span>
+                  <span class="theme-opt__row">
+                    <span class="theme-opt__name">圣诞树</span>
+                    <span class="theme-opt__mark" aria-hidden="true">🎄</span>
+                  </span>
+                </span>
+              </label>
+              <label class="theme-opt">
+                <input type="radio" name="mode" value="newyear">
+                <span class="theme-opt__card">
+                  <span class="theme-opt__swatch" style="--sw: linear-gradient(135deg, #8c2412 0%, #e86f2c 46%, #ffd58a 84%, #fff0c2 100%)" aria-hidden="true"></span>
+                  <span class="theme-opt__row">
+                    <span class="theme-opt__name">跨年心愿灯</span>
+                    <span class="theme-opt__mark" aria-hidden="true">🏮</span>
+                  </span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset class="themes">
             <legend>选一套夜色</legend>
             <div class="themes__grid">
               <label class="theme-opt">
@@ -151,11 +177,11 @@
               <span class="invite-card__seal-star">✦</span>
             </div>
 
-            <div class="invite-card__eyebrow"><span></span>Christmas Gift · <span data-year></span><span></span></div>
+            <div class="invite-card__eyebrow" id="pv-eyebrow"><span></span>Christmas Gift · <span data-year></span><span></span></div>
             <div class="invite-card__to" id="pv-to">致 亲爱的你</div>
-            <h2 class="invite-card__title"><span>这是一份</span><em>给你的圣诞礼物</em></h2>
+            <h2 class="invite-card__title" id="pv-title"><span>这是一份</span><em>给你的圣诞礼物</em></h2>
             <div class="invite-card__rule" aria-hidden="true"><i>✦</i></div>
-            <p class="invite-card__lead">星光、回忆，和一整棵会发光的树，<br>都已经装进去了。<b>请签收。</b></p>
+            <p class="invite-card__lead" id="pv-lead">星光、回忆，和一整棵会发光的树，<br>都已经装进去了。<b>请签收。</b></p>
             <p class="invite-card__msg" id="pv-msg" hidden></p>
             <div class="invite-card__sign">—— <span id="pv-from">你的圣诞老人</span> · <span data-year></span> 冬夜</div>
           </article>

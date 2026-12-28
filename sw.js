@@ -15,7 +15,7 @@
  *       旧版本缓存在 activate 阶段会被自动清理。
  */
 
-const VERSION = "xmas-v14";
+const VERSION = "xmas-v16";
 const CACHE_PREFIX = "xmas-";
 const CACHE_NAME = VERSION;
 
@@ -30,6 +30,7 @@ const PRECACHE = [
   "./store.js",
   "./audio.js",
   "./gesture-learn.js",
+  "./newyear.js",
   "./maker.html",
   "./maker.js",
   "./maker.css",

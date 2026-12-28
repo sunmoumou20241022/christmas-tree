@@ -12,6 +12,7 @@ const targets = [
   "main.js",
   "audio.js",
   "gesture-learn.js",
+  "newyear.js",
   "server.js",
   "sw.js",
   "maker.js",

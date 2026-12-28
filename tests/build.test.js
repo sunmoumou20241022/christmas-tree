@@ -122,7 +122,7 @@ describe("scripts/build.mjs 生产构建", () => {
     expect(precache, "PRECACHE 不应再含 ./main.js").not.toContain("./main.js");
     expect(precache, "PRECACHE 不应再含 ./maker.js").not.toContain("./maker.js");
     expect(precache, "PRECACHE 不应再含 ./maker.css").not.toContain("./maker.css");
-    for (const bundled of ["./store.js", "./audio.js", "./gesture-learn.js"]) {
+    for (const bundled of ["./store.js", "./audio.js", "./gesture-learn.js", "./newyear.js"]) {
       expect(precache, `PRECACHE 不应再含已打包的 ${bundled}`).not.toContain(bundled);
     }
 

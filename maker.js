@@ -60,6 +60,7 @@ const els = {
   msg: $("m-msg"),
   msgCount: $("m-msg-count"),
   themeInputs: Array.from(document.querySelectorAll('input[name="theme"]')),
+  modeInputs: Array.from(document.querySelectorAll('input[name="mode"]')),
   copy: $("m-copy"),
   copyLabel: $("m-copy-label"),
   copyStatus: $("m-copy-status"),
@@ -70,6 +71,9 @@ const els = {
   qrDownload: $("m-qr-download"),
   qrStatus: $("m-qr-status"),
   card: $("preview-card"),
+  pvEyebrow: $("pv-eyebrow"),
+  pvTitle: $("pv-title"),
+  pvLead: $("pv-lead"),
   pvTo: $("pv-to"),
   pvMsg: $("pv-msg"),
   pvFrom: $("pv-from"),
@@ -133,11 +137,16 @@ function readInitialState() {
     theme = draft.theme;
   }
 
+  let mode = "tree";
+  if (params.get("mode") === "newyear") mode = "newyear";
+  else if (!params.has("mode") && draft.mode === "newyear") mode = "newyear";
+
   return {
     to: pick("to", (v) => cleanLine(v, LIMITS.to)),
     from: pick("from", (v) => cleanLine(v, LIMITS.from)),
     msg: pick("msg", (v) => cleanMsg(v, LIMITS.msg)),
     theme: normalizeTheme(theme),
+    mode,
   };
 }
 
@@ -153,7 +162,7 @@ function saveDraft() {
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ to: state.to, from: state.from, msg: state.msg, theme: state.theme })
+        JSON.stringify({ to: state.to, from: state.from, msg: state.msg, theme: state.theme, mode: state.mode })
       );
     } catch (e) {
       /* 隐私模式 / 配额不足：草稿只是锦上添花，忽略 */
@@ -177,6 +186,7 @@ function buildUrl() {
   const base = location.origin + location.pathname.replace(/[^/]*$/, "") + "index.html";
   const url = new URL(base);
   url.searchParams.set("theme", state.theme);
+  if (state.mode === "newyear") url.searchParams.set("mode", "newyear");
   const to = state.to.trim();
   const from = state.from.trim();
   const msg = state.msg.trim();
@@ -395,14 +405,36 @@ function autoGrowMsg() {
   el.style.height = `${next}px`;
 }
 
+function syncModeInputs() {
+  for (const input of els.modeInputs) input.checked = input.value === state.mode;
+  els.msg.placeholder = state.mode === "newyear" ? "2027 平安喜乐，万事胜意" : "今晚的雪，是为你下的";
+}
+
 function render() {
+  const isNy = state.mode === "newyear";
   const to = state.to.trim() || DEFAULT_TO;
-  const from = state.from.trim() || DEFAULT_FROM;
+  const from = state.from.trim() || (isNy ? "把心愿寄给你的人" : DEFAULT_FROM);
   const msg = state.msg.trim();
+  const year = new Date().getFullYear();
 
   // 只用 textContent 写入用户输入，杜绝 HTML 注入
   els.pvTo.textContent = `致 ${to}`;
   els.pvFrom.textContent = from;
+  if (els.pvEyebrow) els.pvEyebrow.textContent = isNy ? `New Year Wishes · ${year}` : `Christmas Gift · ${year}`;
+  if (els.pvTitle) {
+    els.pvTitle.textContent = "";
+    const s = document.createElement("span");
+    s.textContent = isNy ? "这是一盏" : "这是一份";
+    const em = document.createElement("em");
+    em.textContent = isNy ? "给你的跨年心愿灯" : "给你的圣诞礼物";
+    els.pvTitle.append(s, em);
+  }
+  if (els.pvLead) {
+    els.pvLead.textContent = "";
+    els.pvLead.append(isNy ? "写下心愿，点亮暖光，" : "星光、回忆，和一整棵会发光的树，");
+    els.pvLead.appendChild(document.createElement("br"));
+    els.pvLead.append(isNy ? `让天灯带着祝福升上 ${year} 的夜空。` : "都已经装进去了。请签收。");
+  }
   els.pvMsg.hidden = !msg;
   els.pvMsg.textContent = msg;
   els.msgCount.textContent = `${state.msg.length}/${LIMITS.msg}`;
@@ -410,6 +442,7 @@ function render() {
 
   applyTheme(state.theme);
   syncThemeInputs();
+  syncModeInputs();
 
   const url = buildUrl();
   els.url.value = url;
@@ -514,6 +547,15 @@ for (const input of els.themeInputs) {
   });
 }
 
+for (const input of els.modeInputs) {
+  input.addEventListener("change", () => {
+    if (!input.checked) return;
+    state.mode = input.value === "newyear" ? "newyear" : "tree";
+    render();
+    saveDraft();
+  });
+}
+
 els.copy.addEventListener("click", handleCopy);
 
 if (els.qrDownload) els.qrDownload.addEventListener("click", downloadQrPng);
@@ -523,6 +565,7 @@ els.reset.addEventListener("click", () => {
   state.from = "";
   state.msg = "";
   state.theme = DEFAULT_THEME;
+  state.mode = "tree";
   els.to.value = "";
   els.from.value = "";
   els.msg.value = "";

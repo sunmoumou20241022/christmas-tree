@@ -31,7 +31,7 @@ const LOGICAL = {
 };
 
 /* 已打进 app bundle，不再单独输出 */
-const BUNDLED_ONLY = new Set(["./main.js", "./store.js", "./audio.js", "./gesture-learn.js"]);
+const BUNDLED_ONLY = new Set(["./main.js", "./store.js", "./audio.js", "./gesture-learn.js", "./newyear.js"]);
 
 /* 由构建脚本生成/重写，不从源仓库直接复制 */
 const GENERATED = new Set(["./", "./index.html", "./maker.html", "./offline.html", "./sw.js"]);

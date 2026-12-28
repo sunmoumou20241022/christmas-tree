@@ -162,6 +162,24 @@
 
   <div class="move-hint" aria-hidden="true">指尖指向按钮再捏合即可点击 · 移动手掌让光追随你 ✦</div>
 
+  <!-- ============ 场景切换：圣诞树 ↔ 跨年心愿夜 ============ -->
+  <div class="scene-mode-bar">
+    <button class="scene-mode-btn" id="scene-mode-btn" type="button" aria-label="切换到跨年心愿夜" aria-pressed="false">
+      <span class="scene-mode-btn__icon" id="scene-mode-icon" aria-hidden="true">🏮</span>
+      <span id="scene-mode-label">跨年心愿夜</span>
+    </button>
+  </div>
+
+  <!-- ============ 跨年倒计时卡片（仅跨年心愿夜模式显示） ============ -->
+  <section class="nye-hud" id="nye-hud" aria-label="跨年倒计时" hidden>
+    <div class="nye-hud__eyebrow"><span aria-hidden="true">✦</span> <span id="nye-target-label">2027 NEW YEAR</span></div>
+    <div class="nye-hud__clock" id="nye-clock" aria-live="off">
+      <span class="nye-hud__days" id="nye-days">00</span><small>天</small>
+      <span id="nye-hms">00:00:00</span>
+    </div>
+    <p class="nye-hud__sub" id="nye-sub">写下心愿，点亮一盏属于你的孔明灯</p>
+  </section>
+
   <!-- ============ 左侧题字牌（To: xxx） ============ -->
   <div class="dedication" id="dedication">
     <div class="dedication__corner dedication__corner--tl" aria-hidden="true"></div>
@@ -440,6 +458,68 @@
     <button type="button" id="btn-finale" class="qa-btn qa-btn--primary" aria-label="收下祝福">收下祝福</button>
   </div>
 
+  <!-- ============ 跨年心愿灯弹层 ============ -->
+  <div class="wish-dialog" id="wish-dialog" role="dialog" aria-modal="true" aria-labelledby="wish-dialog-title" hidden>
+    <div class="wish-dialog__scrim" id="wish-dialog-scrim"></div>
+    <div class="wish-dialog__card">
+      <div class="wish-dialog__head">
+        <div>
+          <div class="wish-dialog__label">New Year Wish · <span id="wish-dialog-year">2027</span></div>
+          <h2 id="wish-dialog-title">写一盏心愿灯</h2>
+        </div>
+        <button class="round-close" id="wish-close" type="button" aria-label="关闭心愿灯弹窗">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+
+      <div class="wish-dialog__body">
+        <p class="wish-dialog__lead">心愿会写在天灯的纸罩上，随暖光升上跨年夜空。文字只保存在你的设备里，不会上传到服务器。</p>
+
+        <div class="wish-lab">
+          <div class="wish-mini-lantern" aria-hidden="true">
+            <div class="wish-mini-lantern__body">
+              <p class="wish-mini-lantern__text" id="wish-preview-text">平安喜乐</p>
+              <span class="wish-mini-lantern__seal" id="wish-preview-seal">福</span>
+            </div>
+            <div class="wish-mini-lantern__ring"></div>
+            <div class="wish-mini-lantern__flame"></div>
+          </div>
+
+          <div class="wish-lab__fields">
+            <div class="wish-field__head">
+              <label for="wish-text">你的心愿（最多 40 字）</label>
+              <span id="wish-count">0/40</span>
+            </div>
+            <textarea class="wish-input" id="wish-text" rows="2" maxlength="40" placeholder="写下你的新年心愿，例如：家人平安，万事胜意…" spellcheck="false"></textarea>
+
+            <label class="wish-author-label" for="wish-author">署名（选填）</label>
+            <input class="wish-input wish-input--author" id="wish-author" type="text" maxlength="16" placeholder="例如：小明" autocomplete="off">
+
+            <div class="wish-presets" role="group" aria-label="快速选择心愿">
+              <button type="button" class="wish-chip" data-wish="平安喜乐，万事胜意">平安喜乐</button>
+              <button type="button" class="wish-chip" data-wish="家人健康，岁岁常安">家人平安</button>
+              <button type="button" class="wish-chip" data-wish="2027 暴富与自由">暴富自由</button>
+              <button type="button" class="wish-chip" data-wish="所愿皆成真，所行皆坦途">所愿成真</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="wish-actions">
+          <button class="btn btn--primary wish-release-btn" id="wish-release" type="button">点亮并放飞心愿灯 <span aria-hidden="true">↗</span></button>
+          <button class="text-action wish-share-btn" id="wish-share" type="button">复制心愿灯链接</button>
+        </div>
+
+        <div class="wish-history-block" id="wish-history-block" hidden>
+          <div class="wish-history__head">
+            <span>最近放飞的心愿（点一下再放一盏）</span>
+            <button type="button" class="wish-history__clear" id="wish-history-clear">清空记录</button>
+          </div>
+          <ul class="wish-history" id="wish-history"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ============ Toast ============ -->
   <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"><span class="toast__star" id="toast-star" aria-hidden="true">✦</span><span id="toast-text"></span></div>
 
@@ -486,7 +566,7 @@
         <div class="invite__to" id="invite-to">致 &nbsp;亲爱的你</div>
         <h1 class="invite__title" id="invite-title">这是一份<br><em>给你的圣诞礼物</em></h1>
         <div class="invite__rule" aria-hidden="true"><i>✦</i></div>
-        <p class="invite__lead">星光、回忆，和一整棵会发光的树，<br>都已经装进去了。<b>请签收。</b></p>
+        <p class="invite__lead" id="invite-lead">星光、回忆，和一整棵会发光的树，<br>都已经装进去了。<b>请签收。</b></p>
         <p class="invite__msg" id="invite-msg" hidden></p>
 
         <div class="invite__actions">
@@ -498,6 +578,9 @@
             <span class="btn__arrow" aria-hidden="true">→</span>
           </button>
           <button class="btn btn--ghost" id="start-demo" type="button">先不开启摄像头 · 直接拆开</button>
+          <button class="btn btn--lantern" id="start-newyear" type="button">
+            <span aria-hidden="true">🏮</span><span id="start-newyear-label">今年跨年 · 去放心愿灯</span>
+          </button>
         </div>
 
         <div class="load-status" id="load-status" role="status" aria-live="polite"><i aria-hidden="true"></i><span id="load-status-text">正在准备星光…</span></div>

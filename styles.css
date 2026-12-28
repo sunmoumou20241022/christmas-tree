@@ -5436,3 +5436,554 @@ textarea:focus {
   backdrop-filter: blur(18px) saturate(1.1);
   -webkit-backdrop-filter: blur(18px) saturate(1.1);
 }
+
+/* ============================================================
+   跨年心愿夜（New Year's Eve Wish Lanterns）· 场景切换、倒计时与心愿灯弹层
+   ============================================================ */
+.scene-mode-bar {
+  position: absolute;
+  left: max(44px, env(safe-area-inset-left));
+  top: max(136px, calc(env(safe-area-inset-top) + 118px));
+  z-index: 21;
+  pointer-events: auto;
+}
+
+.scene-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 7px 15px 7px 12px;
+  border: 1px solid rgba(255, 210, 150, 0.26);
+  border-radius: var(--r-pill, 999px);
+  background: rgba(8, 16, 18, 0.56);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: var(--ivory-soft);
+  font-family: var(--serif-zh);
+  font-size: 12.5px;
+  letter-spacing: 0.1em;
+  transition: color 240ms var(--ease-soft), border-color 240ms var(--ease-soft), background 240ms var(--ease-soft), transform 240ms var(--ease-soft);
+}
+
+.scene-mode-btn:hover {
+  color: #ffe2b0;
+  border-color: rgba(255, 210, 140, 0.52);
+  background: rgba(255, 170, 80, 0.1);
+}
+
+.scene-mode-btn:active { transform: scale(0.97); }
+.scene-mode-btn[aria-pressed="true"] {
+  color: #ffe3b3;
+  border-color: rgba(255, 196, 112, 0.48);
+  background: linear-gradient(135deg, rgba(92, 40, 12, 0.62), rgba(24, 16, 12, 0.62));
+}
+
+.scene-mode-btn__icon { font-size: 15px; line-height: 1; }
+
+.nye-hud {
+  position: absolute;
+  left: max(44px, env(safe-area-inset-left));
+  top: max(188px, calc(env(safe-area-inset-top) + 170px));
+  z-index: 20;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: 15px 20px 14px;
+  border: 1px solid rgba(255, 198, 120, 0.22);
+  border-radius: 16px 26px 16px 26px;
+  background: linear-gradient(150deg, rgba(22, 15, 12, 0.62), rgba(10, 10, 14, 0.46));
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 226, 170, 0.08);
+  backdrop-filter: blur(16px) saturate(1.15);
+  -webkit-backdrop-filter: blur(16px) saturate(1.15);
+  pointer-events: none;
+}
+
+.nye-hud[hidden] { display: none !important; }
+
+.nye-hud__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #f0b56a;
+  font-size: 11px;
+  letter-spacing: 0.22em;
+}
+
+.nye-hud__clock {
+  margin-top: 8px;
+  color: #fff1d2;
+  font-family: var(--serif, "Cormorant Garamond", serif);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.nye-hud__days { font-size: 32px; color: #ffd58e; }
+.nye-hud__clock small {
+  margin: 0 8px 0 4px;
+  color: var(--ivory-soft);
+  font-family: var(--serif-zh);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.nye-hud__sub {
+  margin: 8px 0 0;
+  color: var(--ivory-faint);
+  font-family: var(--serif-zh);
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+}
+
+.nye-hud.is-midnight {
+  border-color: rgba(255, 214, 130, 0.58);
+  background: linear-gradient(150deg, rgba(78, 32, 12, 0.74), rgba(22, 12, 12, 0.62));
+}
+.nye-hud.is-midnight .nye-hud__clock { color: #ffe5a8; }
+
+/* 请帖里的跨年心愿灯入口 */
+.btn--lantern {
+  border-color: rgba(255, 192, 112, 0.36);
+  background: linear-gradient(120deg, rgba(112, 44, 14, 0.36), rgba(52, 24, 12, 0.3));
+  color: #ffe0b0;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+}
+.btn--lantern:hover {
+  border-color: rgba(255, 208, 130, 0.68);
+  background: linear-gradient(120deg, rgba(146, 58, 18, 0.5), rgba(72, 32, 14, 0.42));
+  color: #fff0d4;
+}
+
+/* 心愿书写弹层 */
+.wish-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 16px;
+}
+
+.wish-dialog[hidden] { display: none !important; }
+
+.wish-dialog__scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(2, 7, 10, 0.58);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.wish-dialog__card {
+  position: relative;
+  z-index: 1;
+  width: min(640px, 100%);
+  max-height: min(88vh, 820px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(255, 206, 136, 0.26);
+  border-radius: 24px 28px 24px 28px;
+  background: linear-gradient(155deg, rgba(22, 20, 22, 0.96), rgba(12, 14, 20, 0.97));
+  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 232, 190, 0.08);
+  color: var(--ivory);
+  overflow: hidden;
+  animation: wishCardIn 260ms var(--ease-out) both;
+}
+
+@keyframes wishCardIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.wish-dialog__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 20px 24px 12px;
+  border-bottom: 1px solid rgba(255, 220, 170, 0.09);
+}
+
+.wish-dialog__head h2 {
+  margin: 4px 0 0;
+  font-family: var(--serif-zh);
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: #ffefd0;
+}
+
+.wish-dialog__label {
+  color: #e8aa62;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.wish-dialog__body {
+  padding: 16px 24px 22px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.wish-dialog__lead {
+  margin: 0 0 16px;
+  color: var(--ivory-faint);
+  font-family: var(--serif-zh);
+  font-size: 12.5px;
+  line-height: 1.75;
+  letter-spacing: 0.04em;
+}
+
+.wish-lab {
+  display: grid;
+  grid-template-columns: 156px minmax(0, 1fr);
+  gap: 22px;
+  align-items: center;
+}
+
+/* 灯纸实时预览：迷你孔明灯造型 */
+.wish-mini-lantern {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 0 6px;
+}
+
+.wish-mini-lantern__body {
+  position: relative;
+  width: 136px;
+  min-height: 158px;
+  padding: 24px 14px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  clip-path: polygon(17% 0, 83% 0, 100% 26%, 94% 100%, 6% 100%, 0 26%);
+  background:
+    radial-gradient(ellipse 65% 52% at 50% 46%, rgba(255, 251, 220, 0.95) 0%, rgba(255, 220, 142, 0.92) 46%, rgba(242, 146, 58, 0.96) 82%, #d66c26 100%);
+  box-shadow: 0 0 44px rgba(255, 164, 70, 0.32);
+}
+
+.wish-mini-lantern__text {
+  margin: 0;
+  color: #65180c;
+  font-family: var(--serif-zh);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0.1em;
+  text-align: center;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  max-width: 96px;
+  text-shadow: 0 1px 0 rgba(255, 244, 210, 0.4);
+}
+
+.wish-mini-lantern__seal {
+  margin-top: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: #b8291e;
+  color: #fff2dc;
+  font-family: var(--serif-zh);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.wish-mini-lantern__ring {
+  width: 86px;
+  height: 7px;
+  margin-top: -2px;
+  border-radius: 50%;
+  background: #4b2a15;
+  box-shadow: 0 0 12px rgba(255, 158, 52, 0.6);
+}
+
+.wish-mini-lantern__flame {
+  width: 24px;
+  height: 24px;
+  margin-top: -10px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 250, 210, 0.95) 0%, rgba(255, 168, 64, 0.7) 40%, rgba(255, 120, 30, 0) 75%);
+}
+
+.wish-field__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  color: var(--ivory-soft);
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  margin-bottom: 7px;
+}
+.wish-field__head span { color: var(--ivory-faint); font-variant-numeric: tabular-nums; }
+
+.wish-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 214, 152, 0.2);
+  border-radius: 12px;
+  background: rgba(255, 238, 210, 0.045);
+  color: var(--ivory);
+  font-family: var(--serif-zh);
+  font-size: 14px;
+  line-height: 1.55;
+  resize: none;
+  touch-action: manipulation;
+}
+.wish-input:focus {
+  outline: 2px solid rgba(255, 206, 128, 0.65);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+.wish-input--author { font-size: 13px; }
+
+.wish-author-label {
+  display: block;
+  margin: 10px 0 6px;
+  color: var(--ivory-soft);
+  font-size: 12px;
+}
+
+.wish-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 11px;
+}
+
+.wish-chip {
+  min-height: 30px;
+  padding: 5px 11px;
+  border: 1px solid rgba(255, 210, 145, 0.2);
+  border-radius: 999px;
+  background: rgba(255, 196, 112, 0.06);
+  color: #f7d9a8;
+  font-family: var(--serif-zh);
+  font-size: 11.5px;
+  touch-action: manipulation;
+  transition: background 200ms ease, border-color 200ms ease;
+}
+.wish-chip:hover { background: rgba(255, 196, 112, 0.14); border-color: rgba(255, 210, 145, 0.45); }
+.wish-chip:active { transform: scale(0.96); }
+
+.wish-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 18px;
+  flex-wrap: wrap;
+}
+
+.wish-release-btn {
+  flex: 1 1 240px;
+  min-height: 46px;
+  color: #241605;
+  background: linear-gradient(112deg, #ffe8ba 0%, #f5c477 48%, #d68a36 100%);
+  border-color: rgba(255, 224, 160, 0.6);
+  letter-spacing: 0.08em;
+  font-size: 14px;
+  touch-action: manipulation;
+}
+.wish-release-btn:hover {
+  background: linear-gradient(112deg, #fff2d4 0%, #f9cf8a 48%, #e19945 100%);
+}
+.wish-release-btn:active { transform: scale(0.98); }
+
+.wish-share-btn {
+  flex: 0 0 auto;
+  min-height: 40px;
+  padding: 6px 8px;
+  color: #f3c98a;
+  font-size: 12.5px;
+}
+.wish-share-btn:hover { color: #ffe7bd; }
+
+.wish-history-block {
+  margin-top: 18px;
+  padding-top: 13px;
+  border-top: 1px solid rgba(255, 220, 170, 0.1);
+}
+.wish-history-block[hidden] { display: none !important; }
+
+.wish-history__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--ivory-faint);
+  font-size: 11.5px;
+  margin-bottom: 8px;
+}
+.wish-history__clear {
+  padding: 4px 8px;
+  color: var(--ivory-faint);
+  font-size: 11px;
+  min-height: 28px;
+}
+.wish-history__clear:hover { color: #ffb89a; }
+
+.wish-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 132px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.wish-history__item {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 214, 152, 0.12);
+  background: rgba(255, 238, 210, 0.03);
+  color: var(--ivory-soft);
+  font-family: var(--serif-zh);
+  font-size: 12px;
+  min-height: 36px;
+  touch-action: manipulation;
+}
+.wish-history__item:hover { border-color: rgba(255, 204, 130, 0.38); background: rgba(255, 196, 112, 0.07); }
+.wish-history__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wish-history__rel { flex: none; color: #e6aa5c; font-size: 11px; }
+
+/* 净屏模式与开场揭示期间隐藏心愿夜界面层 */
+#experience.is-cinema .scene-mode-bar,
+#experience.is-cinema .nye-hud,
+#experience.is-opening .scene-mode-bar,
+#experience.is-opening .nye-hud {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transition: none !important;
+}
+
+@media (max-width: 960px) {
+  .scene-mode-bar {
+    left: 14px;
+    top: max(118px, calc(env(safe-area-inset-top) + 104px));
+  }
+  .scene-mode-btn { min-height: 34px; padding: 6px 11px; font-size: 11.5px; }
+  .nye-hud {
+    top: max(162px, calc(env(safe-area-inset-top) + 148px));
+    left: 14px;
+    padding: 10px 14px 10px;
+  }
+  .nye-hud__clock { font-size: 22px; margin-top: 4px; }
+  .nye-hud__days { font-size: 25px; }
+  .nye-hud__sub { font-size: 11px; margin-top: 5px; }
+}
+
+@media (max-width: 640px) {
+  .scene-mode-bar { top: max(114px, calc(env(safe-area-inset-top) + 100px)); left: 12px; }
+  .nye-hud { top: max(156px, calc(env(safe-area-inset-top) + 142px)); left: 12px; right: auto; min-width: 212px; max-width: calc(100vw - 24px); padding: 8px 13px; }
+  .nye-hud__clock { font-size: 20px; }
+  .nye-hud__days { font-size: 23px; }
+  .nye-hud__sub { display: none; }
+  #experience.is-newyear .toast { top: 236px; bottom: auto; }
+
+  .wish-dialog { padding: 12px; align-items: flex-end; }
+  .wish-dialog__card { border-radius: 20px 20px 14px 14px; max-height: 90vh; max-height: 90dvh; }
+  .wish-dialog__head { padding: 16px 18px 10px; }
+  .wish-dialog__body { padding: 12px 18px 18px; }
+  .wish-lab { grid-template-columns: 1fr; gap: 12px; }
+  .wish-mini-lantern { display: none; }
+  .wish-actions { flex-direction: column; align-items: stretch; gap: 8px; }
+  .wish-release-btn { flex: 1 1 auto; width: 100%; }
+  .wish-share-btn { width: 100%; }
+}
+
+@media (max-height: 560px) and (orientation: landscape) {
+  .scene-mode-bar { top: 66px; left: 16px; }
+  .nye-hud { top: 108px; left: 16px; padding: 7px 12px; }
+  .nye-hud__sub, .nye-hud__eyebrow { display: none; }
+  .nye-hud__clock { font-size: 20px; margin-top: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wish-dialog__card { animation: none; }
+}
+
+/* 跨零点 / 预演跨年：全屏倒数与「新年快乐」大字（纯展示不拦截鼠标） */
+.nye-countdown-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+.nye-countdown-overlay.is-visible,
+.nye-countdown-overlay.is-bang { opacity: 1; }
+.nye-countdown-overlay.is-done { opacity: 0; }
+
+.nye-countdown-overlay__num {
+  font-family: var(--serif, "Cormorant Garamond", serif);
+  font-size: clamp(104px, 22vw, 230px);
+  font-weight: 600;
+  color: #ffe4a6;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 56px rgba(255, 176, 72, 0.72), 0 0 150px rgba(255, 112, 28, 0.42), 0 6px 28px rgba(0, 0, 0, 0.45);
+}
+
+.nye-countdown-overlay__num.is-pop { animation: nyeNumPop 980ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+@keyframes nyeNumPop {
+  0% { opacity: 0; transform: scale(1.32); }
+  18% { opacity: 1; transform: scale(1); }
+  82% { opacity: 0.95; transform: scale(0.98); }
+  100% { opacity: 0.2; transform: scale(0.92); }
+}
+
+.nye-countdown-overlay.is-bang .nye-countdown-overlay__num {
+  font-family: var(--serif-zh);
+  font-size: clamp(40px, 8.6vw, 96px);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+  animation: nyeBangIn 4.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes nyeBangIn {
+  0% { opacity: 0; transform: scale(0.68); }
+  16% { opacity: 1; transform: scale(1.06); }
+  28% { transform: scale(1); }
+  82% { opacity: 1; transform: scale(1.02); }
+  100% { opacity: 0; transform: scale(1.06); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nye-countdown-overlay__num.is-pop,
+  .nye-countdown-overlay.is-bang .nye-countdown-overlay__num { animation-duration: 1200ms; }
+}
+
+/* .btn 的 inline-flex 会覆盖 UA 的 [hidden] 样式，显式补齐防止隐藏按钮仍占位显示 */
+.btn[hidden] { display: none !important; }
+
+/* .btn 的 inline-flex 会覆盖 UA 的 [hidden] 样式，显式补齐防止隐藏按钮仍占位显示 */
+.btn[hidden] { display: none !important; }
