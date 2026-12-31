@@ -36,6 +36,20 @@ describe("场景几何契约：桥、主塔、幕墙与相机构图", () => {
     expect(e, `大桥终点必须在岛内（椭圆归一距离平方=${e.toFixed(3)}）`).toBeLessThan(0.85);
   });
 
+  it("幕墙与场景着色器字符串不含 JS 专属函数（防 GLSL 编译失败导致默认米色材质回退）", () => {
+    for (const file of ["js/city.js", "js/scene.js", "js/sky.js", "js/water.js", "js/fireworks.js", "js/lanterns.js"]) {
+      const src = read(file);
+      for (const m of src.matchAll(/(?:fragmentShader|vertexShader)\s*:\s*\/\* glsl \*\/\s*`([\s\S]*?)`/g)) {
+        expect(m[1], `${file} GLSL 中不得出现 JS Math.`).not.toContain("Math.");
+      }
+    }
+    // city.js 内嵌模板字符串中的 onBeforeCompile 注入块同样检查
+    const city = read("js/city.js");
+    const shaderChunks = [...city.matchAll(/`#include <[a-z_]+>([\s\S]*?)`/g)];
+    expect(shaderChunks.length).toBeGreaterThan(0);
+    for (const m of shaderChunks) expect(m[1]).not.toContain("Math.");
+  });
+
   it("主塔为 PBR 幕墙（MeshStandardMaterial + PMREM 环境贴图 + 实例属性），非发光纸片盒子", () => {
     const city = read("js/city.js");
     expect(city).toContain("new THREE.MeshStandardMaterial(");
@@ -120,6 +134,6 @@ describe("渲染管线与年份/产品边界契约", () => {
 
   it("服务 Worker 缓存版本已升级且包含全部核心场景模块", () => {
     const sw = read("sw.js");
-    expect(sw).toContain('const VERSION = "nye-v6"');
+    expect(sw).toContain('const VERSION = "nye-v7"');
   });
 });

@@ -52,6 +52,10 @@ function createFacadeMaterial(sharedUniforms, { envMapIntensity = 1.0 } = {}) {
     shader.uniforms.uTime = sharedUniforms.uTime;
     shader.uniforms.uPulse = sharedUniforms.uPulse;
     shader.uniforms.uSkyFlash = sharedUniforms.uSkyFlash;
+    shader.uniforms.uShowEnergy = sharedUniforms.uShowEnergy;
+    shader.uniforms.uShowBeat = sharedUniforms.uShowBeat;
+    shader.uniforms.uShowStep = sharedUniforms.uShowStep;
+    shader.uniforms.uShowMidnight = sharedUniforms.uShowMidnight;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -62,7 +66,8 @@ function createFacadeMaterial(sharedUniforms, { envMapIntensity = 1.0 } = {}) {
         varying vec4 vBldg;
         varying vec3 vLocalNormal;
         varying vec3 vViewLocal;
-        varying float vWorldHeight;`
+        varying float vWorldHeight;
+        varying float vBldgCenterX;`
       )
       .replace(
         "#include <begin_vertex>",
@@ -85,8 +90,10 @@ function createFacadeMaterial(sharedUniforms, { envMapIntensity = 1.0 } = {}) {
         vViewLocal = vec3(dot(viewW, vx), dot(viewW, vy), dot(viewW, vz));
         #ifdef USE_INSTANCING
           vWorldHeight = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).y;
+          vBldgCenterX = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).x;
         #else
           vWorldHeight = (modelMatrix * vec4(transformed, 1.0)).y;
+          vBldgCenterX = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).x;
         #endif`
       );
 
@@ -97,6 +104,11 @@ function createFacadeMaterial(sharedUniforms, { envMapIntensity = 1.0 } = {}) {
         uniform float uTime;
         uniform float uPulse;
         uniform float uSkyFlash;
+        uniform float uShowEnergy;
+        uniform float uShowBeat;
+        uniform float uShowStep;
+        uniform float uShowMidnight;
+        varying float vBldgCenterX;
         varying vec2 vMeters;
         varying vec4 vBldg;
         varying vec3 vLocalNormal;
@@ -210,7 +222,29 @@ function createFacadeMaterial(sharedUniforms, { envMapIntensity = 1.0 } = {}) {
         facadeEmissive = mix(facadeEmissive, warmC * avgFloorLum * glass * 0.85, distFade * 0.6);
 
         // 烟花绽放时玻璃幕墙反射天空闪光（让全城玻璃同步回应烟花）
-        facadeEmissive += vec3(0.45, 0.36, 0.22) * uSkyFlash * 0.12 * glass * isWall;`
+        facadeEmissive += vec3(0.45, 0.36, 0.22) * uSkyFlash * 0.16 * glass * isWall;
+
+        // 全城灯光秀（倒数与零点）：横向彩虹金光波浪 + 跳字瞬间自下而上的光柱冲刷 + 随秒数递进升温
+        if (uShowEnergy > 0.002) {
+          float waveX = fract(uTime * 0.32) * 620.0 - 310.0;
+          float band = exp(-pow((vBldgCenterX - waveX) / 34.0, 2.0));
+          float waveX2 = fract(uTime * 0.32 + 0.5) * 620.0 - 310.0;
+          float band2 = exp(-pow((vBldgCenterX - waveX2) / 26.0, 2.0));
+          float beatFlash = exp(-uShowBeat * 5.5);
+          // 楼体自下而上的上升光潮（每层错开，像 LED 像素柱往上点亮）
+          float rise = fract(vWorldHeight / 96.0 - uShowBeat * 0.95);
+          float riseBand = exp(-pow((rise - 0.5) / 0.11, 2.0));
+          float warmProgress = (10.0 - uShowStep) / 10.0; // 0 -> 1 越接近零点越亮
+          vec3 goldWash = vec3(1.0, 0.66, 0.22);
+          vec3 redWash = vec3(1.0, 0.2, 0.08);
+          vec3 showWash = mix(goldWash, redWash, clamp(band2 * 1.25, 0.0, 1.0) * 0.75);
+
+          float amp = min(1.35, uShowEnergy) * (0.5 + warmProgress * 0.45 + uShowMidnight * 0.3);
+          // 保留暗玻璃体积：只让移动波浪带掠过窗户，不对整栋楼做均匀提亮
+          facadeEmissive *= (1.0 + beatFlash * 0.1 + warmProgress * 0.03);
+          facadeEmissive += (showWash * (band * 0.32 + riseBand * beatFlash * 0.3 + band2 * 0.2) * glass) * amp;
+          facadeEmissive += showWash * (band * 0.006 + beatFlash * 0.003 * glass) * amp * isWall;
+        }`
       )
       .replace(
         "#include <roughnessmap_fragment>",
@@ -454,6 +488,10 @@ export function createCity(scene) {
     uTime: { value: 0 },
     uPulse: { value: 0 },
     uSkyFlash: { value: 0 },
+    uShowEnergy: { value: 0 },     // 灯光秀平滑强度 0~1
+    uShowBeat: { value: 99 },      // 距上一次倒数跳字的秒数
+    uShowStep: { value: 10 },      // 当前倒数数字（10~1）
+    uShowMidnight: { value: 0 },   // 零点模式 0~1
   };
 
   const dummy = new THREE.Object3D();
@@ -984,7 +1022,7 @@ export function createCity(scene) {
   screenGroup.add(ledBezel);
   landmark.add(screenGroup);
 
-  const ledState = { mode: "theme", value: null, progress: 0, yearText: "2027", lastKey: "" };
+  const ledState = { mode: "theme", value: null, progress: 0, yearText: "2027", lastKey: "", beatAt: -99, lastValKey: "" };
 
   function drawLed(nowSec) {
     const ctx = ledCtx;
@@ -992,6 +1030,10 @@ export function createCity(scene) {
     const mode = ledState.mode;
     const val = ledState.value;
     const rate = mode === "countdown" || mode === "newyear" ? 12 : 4;
+    if (val !== ledState.lastValKey) {
+      ledState.lastValKey = val;
+      ledState.beatAt = nowSec;
+    }
     const key = `${mode}|${val}|${ledState.yearText}|${Math.floor(nowSec * rate)}`;
     if (key === ledState.lastKey) return;
     ledState.lastKey = key;
@@ -1023,52 +1065,95 @@ export function createCity(scene) {
     ctx.textBaseline = "middle";
 
     if (mode === "countdown") {
-      // 跨年夜主楼大屏是倒数主角：打出占屏 70% 的巨型数字（在 3D 楼体自发光 + 江面倒影同步呈现）
       const n = String(val ?? 10);
-      ctx.strokeStyle = "rgba(236,196,112,0.22)";
-      ctx.lineWidth = 3;
+      const ageB = Math.max(0, nowSec - ledState.beatAt);
+      const pop = Math.exp(-ageB * 5.5); // 跳字瞬间缩放弹跳
+      const cx = W / 2, cy = H * 0.45;
+
+      // 外框呼吸金线
+      ctx.strokeStyle = `rgba(246,206,122,${0.35 + pop * 0.5})`;
+      ctx.lineWidth = 4;
       ctx.strokeRect(24, 24, W - 48, H - 48);
 
-      // 秒进度圆弧
-      const cx = W / 2, cy = H * 0.45;
-      ctx.strokeStyle = "rgba(232,190,108,0.14)";
-      ctx.lineWidth = 10;
-      ctx.beginPath(); ctx.arc(cx, cy, 268, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = "rgba(246,206,122,0.85)";
-      ctx.lineWidth = 10;
-      ctx.beginPath(); ctx.arc(cx, cy, 268, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, ledState.progress || 0.9)); ctx.stroke();
+      // 背景放射光束（跳字瞬间亮金扇形射线旋转展开）
+      ctx.save();
+      ctx.translate(cx, cy);
+      const rayCount = 24;
+      for (let r = 0; r < rayCount; r++) {
+        const a0 = (r / rayCount) * Math.PI * 2 + nowSec * 0.35;
+        const a1 = a0 + Math.PI * 2 / rayCount * 0.35;
+        const gR = ctx.createRadialGradient(0, 0, 140, 0, 0, 560);
+        gR.addColorStop(0, `rgba(255,200,96,${0.08 + pop * 0.22})`);
+        gR.addColorStop(1, "rgba(255,200,96,0)");
+        ctx.fillStyle = gR;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, 560, a0, a1);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
 
-      ctx.shadowColor = "rgba(255,186,72,0.55)";
-      ctx.shadowBlur = 26;
-      ctx.fillStyle = "#f9d98e";
-      ctx.font = `700 ${n.length > 1 ? 430 : 560}px Didot, 'Bodoni MT', Georgia, serif`;
-      ctx.fillText(n, cx, cy + 10);
-      ctx.shadowBlur = 0;
+      // 秒进度外环（半径 360，足够包容大号数字，绝不套在数字上）
+      ctx.strokeStyle = "rgba(232,190,108,0.18)";
+      ctx.lineWidth = 8;
+      ctx.beginPath(); ctx.arc(cx, cy, 356, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "rgba(246,206,122,0.88)";
+      ctx.lineWidth = 11;
+      ctx.beginPath(); ctx.arc(cx, cy, 356, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.04, ledState.progress || 0.9)); ctx.stroke();
+
+      if (ageB < 0.95) {
+        ctx.strokeStyle = `rgba(255,222,150,${(1 - ageB / 0.95) * 0.7})`;
+        ctx.lineWidth = 6 * (1 - ageB / 0.95) + 1;
+        ctx.beginPath(); ctx.arc(cx, cy, 356 + ageB * 170, 0, Math.PI * 2); ctx.stroke();
+      }
+
+      ctx.save();
+      ctx.translate(cx, cy + 10);
+      ctx.scale(1 + pop * 0.14, 1 + pop * 0.14);
+      ctx.shadowColor = "rgba(255,186,72,0.7)";
+      ctx.shadowBlur = 32 + pop * 28;
+      ctx.fillStyle = "#ffe29c";
+      ctx.font = `700 ${n.length > 1 ? 420 : 560}px 'Bodoni MT', Didot, Georgia, serif`;
+      ctx.fillText(n, 0, 0);
+      ctx.restore();
 
       ctx.fillStyle = "#ecd29a";
       ctx.font = "600 44px 'Outfit', sans-serif";
-      ctx.fillText(`COUNTDOWN TO ${ledState.yearText}`, cx, H * 0.78);
-      ctx.fillStyle = "#f6ead0";
-      ctx.font = "700 78px 'PingFang SC', 'Microsoft YaHei', sans-serif";
-      ctx.fillText("共赴新岁", cx, H * 0.85);
+      ctx.fillText(`COUNTDOWN TO ${ledState.yearText}`, cx, H * 0.825);
+      ctx.fillStyle = "#fff0d4";
+      ctx.font = "700 88px 'PingFang SC', 'Microsoft YaHei', sans-serif";
+      ctx.fillText(n === "1" ? "新岁临门" : "共赴新岁", cx, H * 0.9);
     } else if (mode === "newyear") {
-      ctx.fillStyle = "#f8d888";
-      ctx.shadowColor = "rgba(255,196,90,0.5)";
-      ctx.shadowBlur = 22;
-      ctx.font = "700 240px Didot, 'Bodoni MT', Georgia, serif";
-      ctx.fillText(ledState.yearText.slice(0, 2), W / 2, 470);
-      ctx.fillText(ledState.yearText.slice(2), W / 2, 770);
+      const cx = W / 2;
+      ctx.save();
+      ctx.translate(cx, 560);
+      for (let r = 0; r < 32; r++) {
+        const a0 = (r / 32) * Math.PI * 2 + nowSec * 0.22;
+        const a1 = a0 + 0.11;
+        const gR = ctx.createRadialGradient(0, 0, 120, 0, 0, 820);
+        gR.addColorStop(0, "rgba(255,200,96,0.22)");
+        gR.addColorStop(1, "rgba(255,200,96,0)");
+        ctx.fillStyle = gR;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 820, a0, a1); ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+      ctx.fillStyle = "#ffe092";
+      ctx.shadowColor = "rgba(255,186,60,0.85)";
+      ctx.shadowBlur = 40;
+      ctx.font = "700 360px 'Bodoni MT', Didot, Georgia, serif";
+      ctx.fillText(ledState.yearText.slice(0, 2), cx, 480);
+      ctx.fillText(ledState.yearText.slice(2), cx, 860);
       ctx.shadowBlur = 0;
-      ctx.fillStyle = "#f6ead0";
-      ctx.font = "700 86px 'PingFang SC', 'Microsoft YaHei', sans-serif";
-      ctx.fillText("新年快乐", W / 2, 1010);
-      ctx.fillStyle = "#e6bf6d";
-      ctx.font = "500 40px 'Outfit', sans-serif";
-      ctx.fillText("HAPPY NEW YEAR", W / 2, 1108);
-      ctx.strokeStyle = "rgba(236,196,112,0.45)";
-      ctx.lineWidth = 2.5;
+      ctx.fillStyle = "#fff2d8";
+      ctx.font = "700 108px 'PingFang SC', 'Microsoft YaHei', sans-serif";
+      ctx.fillText("新年快乐", cx, 1090);
+      ctx.fillStyle = "#f0c66e";
+      ctx.font = "600 44px 'Outfit', sans-serif";
+      ctx.fillText("HAPPY NEW YEAR", cx, 1180);
+      ctx.strokeStyle = "rgba(236,196,112,0.65)";
+      ctx.lineWidth = 4;
       ctx.strokeRect(24, 24, W - 48, H - 48);
-    } else {
       // 平时主题：低亮度循环艺术排版，不抢夜景整体氛围
       const phase = Math.floor(nowSec / 12) % 3;
       ctx.strokeStyle = "rgba(232,190,108,0.4)";
@@ -1316,13 +1401,20 @@ export function createCity(scene) {
       gl_FragColor = vec4(uColor * a, 1.0);
     }
   `;
-  // 光束锚点放在真实楼顶（取核心簇群部分楼体的顶部）
+  // 探照灯光幕：6 道来自高层楼顶 + 8 道来自滨江堤岸 + 4 道来自江心岛，组成完整扇形光幕
   const anchorCandidates = [];
-  for (let i = 0; i < buildings[0].length; i += Math.max(1, Math.floor(buildings[0].length / 5))) {
+  for (let i = 0; i < buildings[0].length; i += Math.max(1, Math.floor(buildings[0].length / 6))) {
     const b = buildings[0][i];
-    if (b) anchorCandidates.push([b.x, b.y + 68 * b.sy, b.z]);
+    if (b) anchorCandidates.push([b.x, b.y + 68 * b.sy + 1.5, b.z]);
   }
-  while (anchorCandidates.length < 6) anchorCandidates.push([(anchorCandidates.length - 2.5) * 36, 62, -185]);
+  for (let k = anchorCandidates.length; k < 6; k++) anchorCandidates.push([(k - 2.5) * 36, 62, -185]);
+  for (const sx of [-185, -135, -82, 24, 74, 122, 168, 205]) {
+    anchorCandidates.push([sx, 4.2, shoreZ(sx) - 3.5]);
+  }
+  for (const [ix, iz] of [[128, -62], [156, -68], [188, -64], [214, -50]]) {
+    anchorCandidates.push([ix, 4.2, iz]);
+  }
+  const beamCount = anchorCandidates.length;
   const beamColors = [
     [0.95, 0.9, 0.8], [0.78, 0.88, 1.0], [1.0, 0.88, 0.66],
     [0.85, 0.92, 1.0], [1.0, 0.92, 0.76], [0.82, 0.9, 1.0],
@@ -1330,12 +1422,12 @@ export function createCity(scene) {
   const beamGeo = new THREE.PlaneGeometry(1, 1);
   beamGeo.translate(0, 0.5, 0); // 底部在原点，沿 +Y 延伸
 
-  for (let i = 0; i < 6; i++) {
-    const a = anchorCandidates[i % anchorCandidates.length];
+  for (let i = 0; i < beamCount; i++) {
+    const a = anchorCandidates[i];
     const pivot = new THREE.Group();
     pivot.position.set(a[0], a[1], a[2]);
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: new THREE.Vector3(...beamColors[i]) }, uIntensity: { value: 0.035 } },
+      uniforms: { uColor: { value: new THREE.Vector3(...beamColors[i % beamColors.length]) }, uIntensity: { value: 0.03 } },
       vertexShader: beamVert,
       fragmentShader: beamFrag,
       transparent: true,
@@ -1344,12 +1436,18 @@ export function createCity(scene) {
       side: THREE.DoubleSide,
     });
     const quad = new THREE.Mesh(beamGeo, mat);
-    quad.scale.set(7.5, 210, 1);
+    quad.scale.set(8.5, 230, 1);
     quad.frustumCulled = false;
-    // 记录到光束 billboard 列表，update 时按相机方位角绕光束轴对齐
     pivot.add(quad);
     group.add(pivot);
-    beams.push({ pivot, quad, mat, phase: i * 1.05, baseZ: (i - 2.5) * 0.085, baseX: -0.12 + (i % 3) * 0.08 });
+    const normPos = beamCount > 1 ? (i / (beamCount - 1) - 0.5) * 2 : 0; // -1 ~ 1
+    beams.push({
+      pivot, quad, mat,
+      phase: i * 0.73,
+      homeAngleZ: normPos * 0.62, // 扇形张开：从左倾 35° 到右倾 35°
+      normPos,
+      baseX: -0.1 + (i % 3) * 0.07,
+    });
   }
 
   const tmpCamLocal = new THREE.Vector3();
@@ -1359,24 +1457,58 @@ export function createCity(scene) {
   return {
     group,
     landmarkPos: LANDMARK_POS.clone(),
-    update(dt, t, pulse = 0, skyFlash = 0) {
+    update(dt, t, pulse = 0, skyFlash = 0, showState = null) {
+      const nowMs = performance.now();
+      if (!this._lastWallMs) this._lastWallMs = nowMs;
+      const wDt = Math.min(1.0, Math.max(0.001, (nowMs - this._lastWallMs) / 1000));
+      this._lastWallMs = nowMs;
+
       sharedUniforms.uTime.value = t;
-      pulseLevel = THREE.MathUtils.lerp(pulseLevel, pulse, Math.min(1, dt * 4));
+      pulseLevel = THREE.MathUtils.lerp(pulseLevel, pulse, Math.min(1, wDt * 6));
       sharedUniforms.uPulse.value = pulseLevel;
       sharedUniforms.uSkyFlash.value = skyFlash;
 
+      const targetEnergy = showState ? (showState.energy || 0) : 0;
+      sharedUniforms.uShowEnergy.value = THREE.MathUtils.lerp(sharedUniforms.uShowEnergy.value, targetEnergy, Math.min(1, wDt * 4));
+      sharedUniforms.uShowBeat.value = showState ? (showState.beatAge ?? 99) : 99;
+      sharedUniforms.uShowStep.value = showState ? (showState.step ?? 10) : 10;
+      sharedUniforms.uShowMidnight.value = THREE.MathUtils.lerp(sharedUniforms.uShowMidnight.value, showState?.midnight ? 1 : 0, Math.min(1, wDt * 3));
+
+      // 江岸灯带与大桥护栏灯：倒数跳字瞬间红金交替闪耀，平时恒定暖金
+      const beatFlash = Math.exp(-sharedUniforms.uShowBeat.value * 6.0) * sharedUniforms.uShowEnergy.value;
+      const stepParity = (showState && showState.step !== null && Math.floor(showState.step) % 2 === 0) ? 1 : 0;
+      promenadeGlowMat.color.setRGB(
+        1.15 + beatFlash * 0.45,
+        THREE.MathUtils.lerp(0.76, stepParity ? 0.2 : 0.82, beatFlash),
+        THREE.MathUtils.lerp(0.34, stepParity ? 0.12 : 0.42, beatFlash)
+      );
+      railStripMat.color.setRGB(1.05 + beatFlash * 0.5, THREE.MathUtils.lerp(0.74, stepParity ? 0.18 : 0.8, beatFlash), 0.38);
+
       beaconMat.opacity = 0.45 + 0.45 * Math.sin(t * 2.0);
+      crownMat.emissiveIntensity = 0.85 + sharedUniforms.uShowEnergy.value * 0.9 + beatFlash * 0.8;
       tipBeacon.visible = Math.sin(t * 2.4) > -0.3;
 
-      // 光束：倒数与零点升温时变亮、扫动加快；平时极淡几乎不可见，绝不成棕色斜棍
-      const baseI = 0.022 + pulseLevel * 0.24;
+      // 光束：平时极淡呼吸；倒数时扇形开合摆动，最后 3 秒向主塔尖汇聚；零点向外放射暴涨
+      const energy = sharedUniforms.uShowEnergy.value;
+      const converge = showState ? (showState.converge || 0) : 0;
+      const isMidnight = sharedUniforms.uShowMidnight.value;
+      const baseI = 0.028 + energy * 0.11 + isMidnight * 0.16 * Math.exp(-Math.max(0, showState?.midnightAge || 0) * 0.06);
       const cam = group.parent?.userData?.camera || null;
       for (let i = 0; i < beams.length; i++) {
         const b = beams[i];
-        b.pivot.rotation.z = b.baseZ + Math.sin(t * (0.22 + pulseLevel * 0.5) + b.phase) * (0.16 + pulseLevel * 0.18);
-        b.pivot.rotation.x = b.baseX + Math.cos(t * (0.18 + pulseLevel * 0.4) + b.phase) * 0.1;
-        b.mat.uniforms.uIntensity.value = baseI + 0.006 * Math.sin(t * 1.2 + b.phase);
-
+        const p = b.pivot.position;
+        // 向主塔尖 (-28, 158, -168) 汇聚的目标倾角（绕 Z 轴使 +Y 指向目标方向）
+        const dxL = LANDMARK_POS.x - p.x;
+        const dyL = 158 - p.y;
+        const dzL = LANDMARK_POS.z - p.z;
+        // 向主塔尖汇聚（在屏幕空间汇聚到塔顶上方，交叉点恰在塔冠上方形成一个光之冠）
+        const targetZConv = -Math.atan2(dxL * 0.55, Math.max(60, dyL));
+        // 扇形开合：底部左右张开，扫动幅度优雅克制，Z 向只做小角度前后微摆不穿插成乱 X
+        const fanOsc = b.homeAngleZ * (0.55 + 0.45 * Math.sin(t * (0.75 + energy * 1.5) + b.phase)) + Math.sin(t * 0.8 + b.phase) * 0.12;
+        const radZ = THREE.MathUtils.lerp(fanOsc, targetZConv, converge);
+        const midOutX = isMidnight > 0.2 ? b.homeAngleZ * 1.35 : fanOsc;
+        b.pivot.rotation.z = THREE.MathUtils.lerp(radZ, midOutX, isMidnight * 0.55);
+        b.pivot.rotation.x = b.baseX * 0.6 + Math.sin(t * 0.4 + b.phase) * 0.05;
         if (cam) {
           b.pivot.updateMatrixWorld();
           tmpInv.copy(b.pivot.matrixWorld).invert();
@@ -1388,7 +1520,7 @@ export function createCity(scene) {
 
       for (let i = 0; i < CAR_COUNT; i++) {
         const c = carData[i];
-        c.z = (((c.z + c.speed * dt) % totalDeckLen) + totalDeckLen) % totalDeckLen;
+        c.z = (((c.z + c.speed * wDt) % totalDeckLen) + totalDeckLen) % totalDeckLen;
         carDummyPos.set(c.lane, 0.12, c.z - totalDeckLen / 2);
         dummy.position.copy(carDummyPos);
         dummy.rotation.set(0, 0, 0);

@@ -572,20 +572,34 @@ button:focus-visible, a:focus-visible {
 .countdown-layer {
   position: absolute;
   left: 50%;
-  top: max(26px, 4.2vh);
+  bottom: max(22px, 3.2vh);
   transform: translateX(-50%);
   z-index: 18;
   text-align: center;
   pointer-events: none;
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding: 8px 24px;
+  gap: 20px;
+  padding: 10px 30px;
   border-radius: 999px;
-  background: rgba(4, 10, 24, 0.52);
-  border: 1px solid rgba(232, 196, 118, 0.22);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(4, 10, 24, 0.58);
+  border: 1px solid rgba(232, 196, 118, 0.32);
+  box-shadow: 0 0 40px rgba(232, 178, 72, 0.14), inset 0 0 22px rgba(232, 178, 72, 0.08);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+.countdown-layer.beat {
+  animation: cdCapsuleBeat 0.85s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.countdown-layer[data-step="1"], .countdown-layer[data-step="2"], .countdown-layer[data-step="3"] {
+  border-color: rgba(255, 208, 120, 0.62);
+  box-shadow: 0 0 56px rgba(255, 176, 56, 0.28), inset 0 0 28px rgba(255, 176, 56, 0.14);
+}
+@keyframes cdCapsuleBeat {
+  0% { box-shadow: 0 0 0 rgba(255, 196, 92, 0); }
+  18% { box-shadow: 0 0 70px rgba(255, 196, 92, 0.42), inset 0 0 34px rgba(255, 196, 92, 0.22); }
+  100% { box-shadow: 0 0 40px rgba(232, 178, 72, 0.14), inset 0 0 22px rgba(232, 178, 72, 0.08); }
 }
 .countdown-layer__eyebrow {
   margin: 0;
@@ -597,7 +611,7 @@ button:focus-visible, a:focus-visible {
 .countdown-layer__num {
   font-family: var(--serif-num);
   font-weight: 600;
-  font-size: 46px;
+  font-size: 56px;
   line-height: 1;
   min-width: 46px;
   color: #ffe9b8;
@@ -690,15 +704,29 @@ button:focus-visible, a:focus-visible {
 }
 .finale__actions {
   position: static;
-  margin-top: 22px;
+  margin-top: 20px;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: center;
   gap: 10px;
   max-width: 100%;
   pointer-events: auto;
   transition: opacity 0.6s ease, visibility 0.6s ease;
 }
+
+.btn-gold-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid rgba(236, 198, 114, 0.65);
+  background: rgba(236, 198, 114, 0.1);
+  color: #f3d38e;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+.btn-gold-outline:hover { background: rgba(236, 198, 114, 0.22); color: #fff4d8; }
 
 .zen-exit {
   position: absolute;
@@ -915,7 +943,9 @@ button:focus-visible, a:focus-visible {
   .intro__actions .btn-outline { height: 42px; font-size: 12.5px; }
   .intro__foot { margin-top: 14px; font-size: 11px; }
 
-  .countdown-layer { top: max(14px, env(safe-area-inset-top)); gap: 12px; padding: 6px 16px; }
+  .countdown-layer { bottom: max(16px, env(safe-area-inset-bottom)); top: auto; gap: 12px; padding: 7px 18px; }
+  .countdown-layer__sub { font-size: 12px; }
+  .countdown-layer__eyebrow { display: none; }
   .countdown-layer__num { font-size: 34px; min-width: 34px; }
   .countdown-layer__eyebrow { font-size: 11.5px; letter-spacing: 0.24em; }
   .countdown-layer__sub { font-size: 13px; }
@@ -925,7 +955,8 @@ button:focus-visible, a:focus-visible {
   .finale__title { font-size: 27px; letter-spacing: 0.1em; }
   .finale__rule { margin: 12px auto 10px; }
   .finale__blessing { font-size: 13px; letter-spacing: 0.06em; padding: 0 8px; }
-  .finale__actions { margin-top: 16px; gap: 8px; }
+  .finale__actions { margin-top: 14px; gap: 7px; flex-wrap: wrap; max-width: 320px; }
+  .finale__actions .btn-sm { padding: 8px 11px; font-size: 12px; }
   .finale__actions .btn-sm { padding: 8px 12px; font-size: 12px; min-height: 36px; }
 }
 
@@ -941,7 +972,8 @@ button:focus-visible, a:focus-visible {
   .finale__eyebrow { margin-bottom: 4px; }
   .finale__title { font-size: 24px; }
   .finale__rule { margin: 6px auto; }
-  .finale__actions { margin-top: 10px; }
+  .finale__actions { margin-top: 8px; gap: 8px; flex-wrap: nowrap; }
+  .finale__actions .btn-sm { padding: 6px 11px; font-size: 12px; min-height: 32px; }
   .finale__blessing { font-size: 12.5px; }
 }
 

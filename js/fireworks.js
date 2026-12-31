@@ -9,8 +9,8 @@ import * as THREE from "three";
  *  - 文字烟花（2027）采用高密度 Points 点阵聚字悬停，配净空保护
  */
 
-const MAX_TRAILS = 5600;         // 普通烟花光丝带实例上限（单 draw call）
-const ROCKET_RIBBON_MAX = 36;    // 火箭弧光带专用实例池
+const MAX_TRAILS = 9600;         // 普通烟花光丝带实例上限（单 draw call）
+const ROCKET_RIBBON_MAX = 96;    // 火箭弧光带专用实例池
 const MAX_TEXT = 5200;
 const RIBBON_SEGMENTS = 6;
 
@@ -282,7 +282,7 @@ export function createFireworks(scene, { onLaunch, onExplode, renderer } = {}) {
         float twinkle = 0.9 + 0.1 * sin(uTime * 6.0 + position.x * 7.3 + position.y * 5.1);
         // 聚字阶段略亮（流星汇聚感），悬停后稳定温润不闪
         float gatherGlow = 1.0 + 0.5 * (1.0 - smoothstep(0.0, 1.45, age));
-        vAlpha = smoothstep(0.0, 0.14, age) * smoothstep(0.0, 1.6 / life, 1.0 - age / life) * twinkle * gatherGlow;
+        vAlpha = smoothstep(0.0, 0.14, age) * smoothstep(0.0, 0.34, 1.0 - age / life) * twinkle * gatherGlow;
         vColor = color;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
@@ -444,6 +444,75 @@ export function createFireworks(scene, { onLaunch, onExplode, renderer } = {}) {
     }
   }
 
+  // 扇形礼炮齐射：从水面/桥面原点直接向上喷射金色彗星扇面（不等火箭，起爆瞬间成形）
+  function burstFan({ origin = { x: 0, y: 2, z: -40 }, count = 16, spreadDeg = 68, baseAngleDeg = 90, speed = 38, paletteKey = "champagne", scale = 1 } = {}) {
+    const [c1, c2] = PALETTES[paletteKey] || PALETTES.champagne;
+    const n = Math.max(6, Math.round(count * (scale > 0.9 ? 1 : 0.85)));
+    // 每根彗尾由主粗尾 + 2 颗伴生金尾组成，扇骨清晰有秩序，绝不糊成白网
+    const perArm = 2;
+    const start = allocTrails(n * perArm);
+    const spreadRad = (spreadDeg * Math.PI) / 180;
+    const baseRad = (baseAngleDeg * Math.PI) / 180;
+    const oy = origin.y ?? 2;
+    for (let k = 0; k < n; k++) {
+      const u = n > 1 ? k / (n - 1) : 0.5;
+      const a = baseRad - spreadRad * 0.5 + spreadRad * u;
+      const sp = speed * (0.92 + 0.16 * Math.sin(u * Math.PI)) * (0.97 + Math.random() * 0.06);
+      const vx = Math.cos(a) * sp;
+      const vy = Math.sin(a) * sp;
+      for (let p = 0; p < perArm; p++) {
+        const i = (start + k * perArm + p) % MAX_TRAILS;
+        const off = p === 0 ? 1.0 : 0.93 + Math.random() * 0.05;
+        const colA = p === 0 ? [c1[0] * 1.25, c1[1] * 1.22, c1[2] * 1.15] : c2;
+        const colB = p === 0 ? c2 : [c2[0] * 0.7, c2[1] * 0.6, c2[2] * 0.5];
+        writeTrail(burstSys, i, origin.x, oy, origin.z, vx * off, vy * off, (Math.random() - 0.5) * 2.2, colA, colB, 1.9 + Math.random() * 0.35, 0.62 + Math.random() * 0.12, 2, 14.0, 1.35, p === 0 ? 1.08 : 0.72);
+      }
+    }
+  }
+
+  // 同心彩色圆环礼花（日式经典丸物圆环，视觉秩序感极强）
+  function burstRing(c, { rings = 2, paletteKeys = ["gold", "crimsonGold", "champagne"], radius = 30, scale = 1, rotationDeg = 0 } = {}) {
+    const perRing = 110;
+    const tiltDeg = 52;
+    const ct = Math.cos((tiltDeg * Math.PI) / 180), st = Math.sin((tiltDeg * Math.PI) / 180);
+    for (let r = 0; r < rings; r++) {
+      const [c1, c2] = PALETTES[paletteKeys[r % paletteKeys.length]] || PALETTES.gold;
+      const start = allocTrails(perRing);
+      const rad = radius * scale * (rings === 1 ? 1 : 1 - (r / rings) * 0.55);
+      const rot = (rotationDeg * Math.PI) / 180 + r * 0.5;
+      for (let k = 0; k < perRing; k++) {
+        const i = (start + k) % MAX_TRAILS;
+        const a = (k / perRing) * Math.PI * 2 + rot;
+        const lx = Math.cos(a) * rad * 1.06;
+        const ly = Math.sin(a) * rad;
+        const lz = 0;
+        // 3D 倾斜椭圆环：绕 X 轴倾斜 52°，内外圈倾角相反，形成立体星球环结构
+        const dirSign = r % 2 === 0 ? 1 : -1;
+        const vx = lx;
+        const vy = ly * ct * dirSign;
+        const vz = ly * st;
+        const bright = c1.map(v => v * 1.35);
+        writeTrail(burstSys, i, c.x, c.y, c.z, vx, vy, vz, bright, c2, 2.4 + Math.random() * 0.2, 0.48, 0, 2.0, 1.85, 1.18);
+      }
+    }
+  }
+
+  // 宽幅金丝垂柳瀑布（横向大幅展开、长垂尾如金色瀑布铺满江面上空）
+  function burstWillowCurtain(c, scale = 1) {
+    const n = Math.floor(440 * scale);
+    const start = allocTrails(n);
+    for (let k = 0; k < n; k++) {
+      const i = (start + k) % MAX_TRAILS;
+      // 横向羽化高斯分布，让帘体横向宽广
+      const gx = (Math.random() + Math.random() + Math.random() - 1.5) * 26 * scale;
+      const gy = (Math.random() - 0.35) * 12 * scale;
+      const gz = (Math.random() - 0.5) * 14 * scale;
+      const goldA = [1.42, 0.92, 0.32];
+      const goldB = [0.62, 0.26, 0.05];
+      writeTrail(burstSys, i, c.x, c.y, c.z, gx, gy, gz, goldA, goldB, 3.6 + Math.random() * 0.7, 1.9 + Math.random() * 0.3, 2, 6.8, 0.55, 0.86);
+    }
+  }
+
   // ---------------- 文字烟花采样（紧凑字形包围盒 + 等距网格采样，笔画不断笔不跳点） ----------------
   const textCache = new Map();
   function sampleTextPoints(text) {
@@ -501,15 +570,15 @@ export function createFireworks(scene, { onLaunch, onExplode, renderer } = {}) {
   let textGuardHalfW = 50, textGuardHalfH = 24;
 
   function burstText(c, text = "2027", scale = 1) {
-    centerGuardUntil = nowTime + 7.2;
+    centerGuardUntil = nowTime + 8.5;
     textGuardCenter.copy(c);
     const { pts, minX, minY, maxX, boxW, boxH } = sampleTextPoints(text);
     const n = Math.min(pts.length, MAX_TEXT);
     const stride = pts.length > MAX_TEXT ? pts.length / MAX_TEXT : 1;
     const worldW = 92 * scale;
     const worldH = (boxH / boxW) * worldW;
-    textGuardHalfW = worldW * 0.5 + 6;
-    textGuardHalfH = worldH * 0.5 + 8;
+    textGuardHalfW = worldW * 0.44;
+    textGuardHalfH = worldH * 0.52 + 3;
     for (let k = 0; k < n; k++) {
       const idx = (tCursor + k) % MAX_TEXT;
       const [px, py, cover] = pts[Math.floor(k * stride)];
@@ -532,7 +601,7 @@ export function createFireworks(scene, { onLaunch, onExplode, renderer } = {}) {
       tCol[idx * 3 + 1] = isCore ? 1.0 : 0.74;
       tCol[idx * 3 + 2] = isCore ? 0.64 : 0.32;
       tData[idx * 2] = nowTime + (Math.random() * 0.18); // 极轻微先后错开成星雨
-      tData[idx * 2 + 1] = 6.2 + Math.random() * 0.4;
+      tData[idx * 2 + 1] = 13.5 + Math.random() * 1.2;
     }
     tCursor = (tCursor + n) % MAX_TEXT;
     tDirty = true;
@@ -540,21 +609,24 @@ export function createFireworks(scene, { onLaunch, onExplode, renderer } = {}) {
 
 
   // 真空间净空：文字存活期内任何烟花炸点不得落入文字包络 + 烟花爆炸半径保护区
-  function isInsideTextGuard(x, y, margin = 34) {
+  function isInsideTextGuard(x, y, margin = 6) {
     if (nowTime >= centerGuardUntil) return false;
-    return Math.abs(x - textGuardCenter.x) < textGuardHalfW + margin && Math.abs(y - textGuardCenter.y) < textGuardHalfH + margin * 0.75;
+    return Math.abs(x - textGuardCenter.x) < textGuardHalfW + margin && Math.abs(y - textGuardCenter.y) < textGuardHalfH + margin * 0.65;
   }
 
-  function guardedTarget(target) {
-    if (nowTime < centerGuardUntil) {
-      if (isInsideTextGuard(target.x, target.y, 30)) {
-        // 推到文字左右两侧安全区（横屏放在两侧低空，不越过字顶）
-        const side = target.x < textGuardCenter.x ? -1 : 1;
-        target.x = textGuardCenter.x + side * (textGuardHalfW + 46 + Math.random() * 18);
-        target.y = Math.min(target.y, textGuardCenter.y - 12);
-      }
+  function guardedTarget(t) {
+    const tx = t.x, ty = t.y;
+    if (nowTime >= centerGuardUntil) return t;
+    const dx = tx - textGuardCenter.x;
+    const dy = ty - textGuardCenter.y;
+    const hw = textGuardHalfW + 8, hh = textGuardHalfH + 4;
+    if (Math.abs(dx) < hw && Math.abs(dy) < hh) {
+      // 横向轻轻推到文字左/右外侧最近边缘，保留同一高度层次
+      const side = dx >= 0 ? 1 : -1;
+      t.x = textGuardCenter.x + side * (hw + Math.random() * 22);
+      t.y = ty + (Math.random() - 0.5) * 10;
     }
-    return target;
+    return t;
   }
 
   // ---------------- 火箭弹（连续贝塞尔弧光带） ----------------
@@ -563,7 +635,7 @@ export function createFireworks(scene, { onLaunch, onExplode, renderer } = {}) {
   let rocketSlotCursor = 0;
   const rocketSlotFreeAt = new Float32Array(ROCKET_RIBBON_MAX);
 
-  function launch({ type = "peony", target, scale = 1, paletteKey, start, delay = 0, unguarded = false }) {
+  function launch({ type = "peony", target, scale = 1, paletteKey, start, delay = 0, duration, unguarded = false }) {
     const rawTarget = target.clone ? target.clone() : new THREE.Vector3(target.x, target.y, target.z);
     const safeTarget = unguarded ? rawTarget : guardedTarget(rawTarget);
     const item = {
@@ -578,7 +650,7 @@ export function createFireworks(scene, { onLaunch, onExplode, renderer } = {}) {
       ribbonWritten: false,
       ribbonSlot: -1,
     };
-    item.duration = THREE.MathUtils.clamp(item.start.distanceTo(item.target) / 74, 0.85, 1.5);
+    item.duration = duration || THREE.MathUtils.clamp(item.start.distanceTo(item.target) / 95, 0.8, 1.25);
     rockets.push(item);
     if (delay <= 0) onLaunch?.();
   }
@@ -666,6 +738,34 @@ export function createFireworks(scene, { onLaunch, onExplode, renderer } = {}) {
 
   return {
     burstFrozenText,
+    burstFan,
+    /** 扇形火箭齐射：每组多发火箭从同一江面发射台沿不同弧线同时升空，在 1 秒后在天空中排成一排齐爆 */
+    rocketFanSalvo({ origins = [-120, 0, 120], perGroup = 4, paletteKeys = ["gold", "champagne", "crimsonGold"], targetY = 116, scale = 1.08 } = {}) {
+      origins.forEach((ox, gi) => {
+        const pk = paletteKeys[gi % paletteKeys.length];
+        for (let k = 0; k < perGroup; k++) {
+          const u = perGroup === 1 ? 0.5 : k / (perGroup - 1);
+          const tx = ox + (u - 0.5) * 76;
+          const ty = targetY + Math.sin(u * Math.PI) * 18 + (gi % 2) * 10;
+          const tz = -108 - Math.random() * 16;
+          const safe = guardedTarget({ x: tx, y: ty, z: tz });
+          const types = ["peony", "strobe", "palm", "peony"];
+          launch({
+            type: types[(k + gi) % types.length],
+            target: new THREE.Vector3(safe.x, safe.y, tz),
+            start: new THREE.Vector3(ox, 2.0, -32),
+            paletteKey: k % 2 === 0 ? pk : "champagne",
+            scale: scale * (0.95 + Math.random() * 0.14),
+            duration: 1.05,
+            delay: 0,
+          });
+        }
+      });
+      onLaunch?.();
+      onExplode?.(1.2, 1.05); // 1.05 秒后齐爆音效
+    },
+    burstRing,
+    burstWillowCurtain,
     burst(type, position, scale = 1, key) {
       const c = position.clone ? position : new THREE.Vector3(position.x, position.y, position.z);
       if (type === "text") burstText(c, typeof key === "string" ? key : "2027", scale);

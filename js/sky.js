@@ -229,7 +229,7 @@ export function createSky(scene) {
       varying vec3 vColor;
       void main() {
         float twinkle = 0.55 + 0.45 * sin(uTime * (1.8 + aSeed * 2.0) + aSeed * 40.0);
-        vColor = aDroneColor * twinkle * (uPointScale > 1.05 && uPointScale < 1.2 ? 3.4 : (uPointScale > 1.2 ? 1.15 : 2.1));
+        vColor = aDroneColor * twinkle * (uPointScale > 1.8 ? 2.4 : (uPointScale > 1.05 && uPointScale < 1.6 ? 1.8 : (uPointScale >= 1.6 ? 1.1 : 2.0)));
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
         gl_PointSize = (2.0 + aSeed * 1.1) * uPointScale * uDpr * (125.0 / max(-mv.z, 10.0));
@@ -250,38 +250,51 @@ export function createSky(scene) {
 
   // 文字采样（无人机用紧凑粗无衬线字体，点数贴合 900 架无人机的容量）
   const droneTextCache = new Map();
-  function sampleDroneText(text, worldW) {
-    const key = `${text}|${worldW}`;
-    if (droneTextCache.has(key)) return droneTextCache.get(key);
-    const cw = 560;
-    const ch = 300;
+  function sampleDroneTextOffsets(text) {
+    if (droneTextCache.has(text)) return droneTextCache.get(text);
+    const cw = 320, ch = 176;
     const cv = document.createElement("canvas");
-    cv.width = cw;
-    cv.height = ch;
+    cv.width = cw; cv.height = ch;
     const ctx = cv.getContext("2d");
     ctx.fillStyle = "#fff";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = text.length > 3 ? "900 178px 'Arial Black', Arial, Helvetica, sans-serif" : "900 218px 'Arial Black', Arial, Helvetica, sans-serif";
-    ctx.fillText(String(text), cw / 2, ch / 2 + 10);
+    ctx.font = "900 148px 'Arial Black', 'Impact', Arial, Helvetica, sans-serif";
+    ctx.fillText(String(text), cw / 2, ch / 2 + 8);
     const img = ctx.getImageData(0, 0, cw, ch).data;
-    const raw = [];
-    for (let y = 0; y < ch; y += 4) {
-      for (let x = 0; x < cw; x += 4) {
-        if (img[(y * cw + x) * 4 + 3] > 140) raw.push([x, y]);
+    let minX = cw, maxX = 0, minY = ch, maxY = 0;
+    for (let y = 0; y < ch; y += 2) {
+      for (let x = 0; x < cw; x += 2) {
+        if (img[(y * cw + x) * 4 + 3] > 140) {
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+        }
       }
     }
-    // 均匀抽样到 ≤860 点（剩余 ≤40 架排外环，不会出现大半无人机甩在外圈造成偏心大环）
+    if (maxX <= minX || maxY <= minY) { minX = 110; maxX = 210; minY = 30; maxY = 146; }
+    const boxW = maxX - minX, boxH = maxY - minY;
+    const raw = [];
+    for (let y = minY; y <= maxY; y += 3) {
+      for (let x = minX; x <= maxX; x += 3) {
+        if (img[(y * cw + x) * 4 + 3] > 130) raw.push([x, y]);
+      }
+    }
     const cap = 900;
     const out = [];
     const stride = raw.length > cap ? raw.length / cap : 1;
-    const worldH = (ch / cw) * worldW;
     for (let i = 0; i < raw.length && out.length < cap; i += stride) {
       const [x, y] = raw[Math.floor(i)];
-      out.push([textCenter.x + (x / cw - 0.5) * worldW, textCenter.y + (0.5 - y / ch) * worldH, textCenter.z]);
+      out.push([(x - minX) / boxW - 0.5, 0.5 - (y - minY) / boxH, boxW / boxH]);
     }
-    droneTextCache.set(key, out);
+    droneTextCache.set(text, out);
     return out;
+  }
+
+  function sampleDroneText(text, worldH) {
+    const unit = sampleDroneTextOffsets(String(text));
+    const ratio = unit.length ? unit[0][2] : 0.5;
+    const worldW = ratio * worldH;
+    return unit.map(([ux, uy]) => [textCenter.x + ux * worldW, textCenter.y + uy * worldH, textCenter.z]);
   }
 
   let droneMode = "ring";
@@ -291,10 +304,13 @@ export function createSky(scene) {
 
   function applyDroneFormation() {
     const isHalo = droneMode === "halo";
-    droneMat.uniforms.uPointScale.value = isHalo ? 1.45 : (droneMode === "text" ? 1.3 : 1.0);
+    droneMat.uniforms.uPointScale.value = isHalo ? 1.45 : (droneMode === "text" ? 1.85 : 1.0);
     for (let i = 0; i < DRONE_COUNT; i++) {
       if (isHalo) {
         dColor[i * 3] = 1.25; dColor[i * 3 + 1] = 0.86; dColor[i * 3 + 2] = 0.32;
+      } else if (droneMode === "text") {
+        const warm = i % 5 !== 0;
+        dColor[i * 3] = warm ? 1.35 : 0.68; dColor[i * 3 + 1] = warm ? 0.92 : 0.95; dColor[i * 3 + 2] = warm ? 0.36 : 1.35;
       } else {
         dColor[i * 3] = dBaseColor[i * 3]; dColor[i * 3 + 1] = dBaseColor[i * 3 + 1]; dColor[i * 3 + 2] = dBaseColor[i * 3 + 2];
       }
@@ -323,7 +339,7 @@ export function createSky(scene) {
         dTarget[i * 3 + 2] = ringZ + (dSeed[i] - 0.5) * 1.2;
       }
     } else if (droneMode === "text") {
-      const pts = sampleDroneText(droneModeValue, droneModeValue.length > 3 ? 56 : 22);
+      const pts = sampleDroneText(droneModeValue, droneModeValue.length > 3 ? 36 : 40);
       for (let i = 0; i < DRONE_COUNT; i++) {
         if (i < pts.length) {
           dTarget[i * 3] = pts[i][0];
@@ -332,8 +348,8 @@ export function createSky(scene) {
         } else {
           // 剩余无人机紧贴文字外围细环（圆心与文字中心完全一致，且高度上限不超过文字顶部）
           const a = ((i - pts.length) / Math.max(1, DRONE_COUNT - pts.length)) * Math.PI * 2 + ringAngle * 0.4;
-          dTarget[i * 3] = textCenter.x + Math.cos(a) * (droneModeValue.length > 3 ? 34 : 24);
-          dTarget[i * 3 + 1] = textCenter.y + Math.sin(a) * 19;
+          dTarget[i * 3] = textCenter.x + Math.cos(a) * (droneModeValue.length > 3 ? 32 : 16);
+          dTarget[i * 3 + 1] = textCenter.y + Math.sin(a) * 25;
           dTarget[i * 3 + 2] = textCenter.z - 1.5;
         }
       }
@@ -343,6 +359,9 @@ export function createSky(scene) {
   applyDroneFormation();
 
   return {
+    prewarmDroneDigits() {
+      for (let n = 10; n >= 1; n--) sampleDroneTextOffsets(String(n));
+    },
     setDroneRing() {
       droneMode = "ring";
       applyDroneFormation();
@@ -400,11 +419,11 @@ export function createSky(scene) {
       } else if (droneMode === "text") {
         // 文字模式外圈小星环围绕文字中心缓慢旋转（圆心与文字一致，不再偏低 24m）
         const isLong = droneModeValue.length > 3;
-        const ptsLen = sampleDroneText(droneModeValue, isLong ? 56 : 22).length;
+        const ptsLen = sampleDroneText(droneModeValue, isLong ? 36 : 40).length;
         for (let i = ptsLen; i < DRONE_COUNT; i++) {
           const a = ((i - ptsLen) / Math.max(1, DRONE_COUNT - ptsLen)) * Math.PI * 2 + ringAngle * 0.4;
-          dTarget[i * 3] = textCenter.x + Math.cos(a) * (isLong ? 34 : 24);
-          dTarget[i * 3 + 1] = textCenter.y + Math.sin(a) * 19 + Math.sin(t * 1.4 + i) * 0.15;
+          dTarget[i * 3] = textCenter.x + Math.cos(a) * (isLong ? 32 : 16);
+          dTarget[i * 3 + 1] = textCenter.y + Math.sin(a) * 25 + Math.sin(t * 1.4 + i) * 0.15;
         }
       }
 

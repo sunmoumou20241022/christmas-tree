@@ -294,19 +294,77 @@ export function createAudio() {
       });
     },
 
-    /** 零点礼成和弦钟声 */
+    /** 太鼓低鼓重击（倒数鼓点与扇形齐射冲击） */
+    taiko(power = 1) {
+      if (!enabled || !ensureContext()) return;
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(118, t);
+      osc.frequency.exponentialRampToValueAtTime(36, t + 0.38);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.85 * power, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.75);
+      osc.connect(g);
+      out(g, 0.35);
+      osc.start(t);
+      osc.stop(t + 0.8);
+
+      // 鼓皮拍击瞬态噪声
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuf;
+      const f = ctx.createBiquadFilter();
+      f.type = "lowpass";
+      f.frequency.setValueAtTime(900, t);
+      f.frequency.exponentialRampToValueAtTime(120, t + 0.12);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.32 * power, t);
+      ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+      src.connect(f).connect(ng);
+      out(ng, 0.4);
+      src.start(t, Math.random(), 0.16);
+    },
+
+    /** 铜钹辉煌长鸣（跨零点瞬间） */
+    cymbal() {
+      if (!enabled || !ensureContext()) return;
+      const t = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.value = 3600;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "peaking";
+      bp.frequency.value = 7200;
+      bp.gain.value = 4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.28, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 3.4);
+      src.connect(hp).connect(bp).connect(g);
+      out(g, 0.9);
+      src.start(t, 0, 3.5);
+    },
+
+    /** 零点礼成：太鼓三通 + 铜钹 + 非谐大钟轰鸣 + 上行大调号角和弦 */
     fanfare() {
-      // 上行大调琶音（G4 → B4 → D5 → G5）+ 主音持续钟鸣和弦，营造庆典辉煌上行推进感
-      this.bell(98.0, 1.0);    // G2 低音钟底盘
+      this.taiko(1.0);
+      setTimeout(() => this.taiko(1.0), 190);
+      setTimeout(() => { this.taiko(1.15); this.cymbal(); }, 380);
+      this.bell(98.0, 1.0);    // G2 低音大钟底盘
+      this.bell(196.0, 0.85);  // G3
       this.bell(392.0, 0.95);  // G4
-      setTimeout(() => this.bell(493.88, 0.92), 180);  // B4
-      setTimeout(() => this.bell(587.33, 0.92), 360);  // D5
+      setTimeout(() => this.bell(493.88, 0.92), 520);  // B4
+      setTimeout(() => this.bell(587.33, 0.92), 740);  // D5
       setTimeout(() => {
         this.bell(783.99, 1.0);  // G5 主和弦顶音
         this.bell(587.33, 0.72);
         this.bell(493.88, 0.68);
-      }, 560);
-      setTimeout(() => { this.bell(392.0, 0.8); this.bell(783.99, 0.65); }, 1080);
+        this.bell(130.81, 0.75); // C3 明亮转位厚底
+      }, 1020);
+      setTimeout(() => { this.bell(392.0, 0.85); this.bell(783.99, 0.72); }, 1680);
     },
   };
 }

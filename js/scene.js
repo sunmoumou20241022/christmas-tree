@@ -272,11 +272,17 @@ export function createWorld({ canvas, onLaunchSound, onExplodeSound, onReadyPost
   const lanterns = createLanterns(scene);
 
   let skyFlash = 0;
+  const cityShow = { energy: 0, beatAge: 99, step: null, converge: 0, midnight: false, midnightAge: 99 };
+  let lastFwAmbientWall = performance.now();
+  let lastBoomSoundMs = 0;
   const fireworks = createFireworks(scene, {
     renderer,
     onLaunch: () => onLaunchSound?.(),
     onExplode: (power, delay) => {
       skyFlash = Math.min(0.85, skyFlash + power * 0.22);
+      const nowMs = performance.now();
+      if (lastBoomSoundMs && nowMs - lastBoomSoundMs < 90) return; // 齐爆合并成一次浑厚主爆，避免叠加破音
+      lastBoomSoundMs = nowMs;
       onExplodeSound?.(power, delay);
     },
   });
@@ -432,33 +438,39 @@ export function createWorld({ canvas, onLaunchSound, onExplodeSound, onReadyPost
         if (k >= 1) camAnim = null;
       }
 
-      city.update(dt, t, pulse + skyFlash * 0.3, skyFlash);
+      city.update(wallDt, t, pulse + skyFlash * 0.3, skyFlash, cityShow);
       sky.update(dt, t, skyFlash);
       water.update(dt, t, pulse + skyFlash * 0.5);
       lanterns.update(dt, t);
       fireworks.update(wallDt, t);
 
+      const nowFwWall = performance.now();
+      const fwWallDt = Math.min(1.5, Math.max(0.001, (nowFwWall - lastFwAmbientWall) / 1000));
+      lastFwAmbientWall = nowFwWall;
       if (allowAmbientFireworks && ambientFireworksEnabled && !suppressAmbient && !fireworks.textProtected) {
-        autoFireworkTimer -= dt;
+        autoFireworkTimer -= fwWallDt;
         if (autoFireworkTimer <= 0) {
           const aspect = camera.aspect;
-          const spread = aspect < 1 ? 38 : 118;
-          // 平时 1~2 朵雅致主花 + 偶发垂柳，主色香槟金，穿插朱红或冰蓝点缀
-          const count = Math.random() < 0.35 ? 1 : 2;
+          const spread = aspect < 1 ? 40 : 128;
+          // 平时常态：双花齐放或「一主花 + 一锦冠」，偶尔垂柳金瀑，配色以香槟金为主点缀朱红金/冰蓝
+          const roll = Math.random();
+          const count = roll < 0.55 ? 2 : roll < 0.85 ? 3 : 4;
+          const baseX = (Math.random() - 0.5) * spread * 1.2;
           for (let b = 0; b < count; b++) {
-            const side = b === 0 ? -1 : 1;
-            const x = side * (34 + Math.random() * (spread - 34)) + (Math.random() - 0.5) * 24;
-            const type = AMBIENT_TYPES[Math.floor(Math.random() * AMBIENT_TYPES.length)];
-            const y = (type === "willow" ? 112 : 104) + Math.random() * 22;
+            const x = THREE.MathUtils.clamp(baseX + (b - (count - 1) * 0.5) * (aspect < 1 ? 24 : 38), -145, 155);
+            const types = ["peony", "palm", "strobe", "willow", "peony", "heart"];
+            const type = types[Math.floor(Math.random() * types.length)];
+            const y = (type === "willow" ? 118 : 108) + Math.random() * 26;
+            const pKey = roll < 0.45 ? "champagne" : (b % 2 === 0 ? "gold" : undefined);
             fireworks.launch({
               type: type === "champagne" ? "peony" : type,
-              target: new THREE.Vector3(x, y, -108 - Math.random() * 30),
-              scale: type === "willow" ? 1.2 : 1.05,
-              paletteKey: type === "champagne" ? "champagne" : (Math.random() < 0.18 ? "crimsonGold" : undefined),
-              delay: b * 0.42,
+              target: new THREE.Vector3(x, y, -112 - Math.random() * 34),
+              scale: type === "willow" ? 1.15 : 1.0 + Math.random() * 0.14,
+              paletteKey: type === "heart" ? "crimsonGold" : (pKey || (Math.random() < 0.22 ? "crimsonGold" : "champagne")),
+              delay: b * (0.28 + Math.random() * 0.2),
             });
           }
-          autoFireworkTimer = 3.2 + Math.random() * 2.8;
+          autoFireworkTimer = 1.9 + Math.random() * 1.5;
         }
       }
 
@@ -558,9 +570,100 @@ export function createWorld({ canvas, onLaunchSound, onExplodeSound, onReadyPost
       city.setLedMode(mode, value, progress, yearText);
     },
     setDroneText(text, center = null) { sky.setDroneText(text, center); },
+    prewarmDroneDigits() { sky.prewarmDroneDigits(); },
     setDroneRing() { sky.setDroneRing(); },
     setDroneHalo() { sky.setDroneHalo(); },
     setAmbientFireworks(enabled) { ambientFireworksEnabled = enabled; },
+
+    /** 全城灯光秀状态（倒数能量 / 跳字时刻 / 当前秒数 / 聚光塔尖 / 零点模式） */
+    setCityShow({ energy = 0, beatAge = 99, step = null, converge = 0, midnight = false, midnightAge = 99 } = {}) {
+      cityShow.energy = energy;
+      cityShow.beatAge = beatAge;
+      cityShow.step = step;
+      cityShow.converge = converge;
+      cityShow.midnight = midnight;
+      cityShow.midnightAge = midnightAge;
+    },
+
+    /** 扇形礼炮齐射（从江面/桥面直接喷射扇面彗星雨，instant=true 立即起爆不等火箭） */
+    fanSalvo({ groups = 3, count = 18, spreadDeg = 56, speed = 38, paletteKey = "champagne", high = false } = {}) {
+      const portrait = camera.aspect < 1;
+      // 左右两翼从江面外缘向两侧扇形喷射，中翼从桥侧前方喷射（让开主楼 LED 正前方视线）
+      const spots = portrait
+        ? [{ x: -34, z: -42, ang: 74 }, { x: 44, z: -42, ang: 106 }]
+        : [{ x: -118, z: -40, ang: 70 }, { x: 118, z: -42, ang: 110 }, { x: -74, z: -36, ang: 82 }, { x: 84, z: -36, ang: 98 }, { x: 4, z: -24, ang: 90 }];
+      const chosen = [];
+      const nGroups = Math.max(1, Math.min(8, Math.round(groups || 3)));
+      for (let gi = 0; gi < nGroups; gi++) chosen.push(spots[gi % spots.length]);
+      for (const sp of chosen) {
+        fireworks.burstFan({
+          origin: { x: sp.x, y: high ? 46 : 2.2, z: sp.z },
+          count,
+          spreadDeg: spreadDeg + 8,
+          baseAngleDeg: sp.ang,
+          speed: speed * (sp.x === 4 || sp.x === 44 || sp.x === -34 ? 0.85 : 1.0),
+          paletteKey,
+          scale: portrait ? 0.76 : 1.0,
+        });
+      }
+      skyFlash = Math.min(0.85, skyFlash + 0.24);
+      const tNow = performance.now();
+      if (tNow - lastBoomSoundMs > 110) { lastBoomSoundMs = tNow; onExplodeSound?.(1.15, 0.1); }
+    },
+
+    /** 同步升空扇形火箭齐射（多排火箭同时升空、1.05 秒后同时炸成扇形花墙） */
+    rocketFanSalvo(opts = {}) {
+      const portrait = camera.aspect < 1;
+      fireworks.rocketFanSalvo({
+        origins: opts.origins || (portrait ? [-42, 46] : [-124, 126, -68, 72]),
+        perGroup: opts.perGroup || (portrait ? 4 : 3),
+        paletteKeys: opts.paletteKeys || ["champagne", "gold", "crimsonGold"],
+        targetY: opts.targetY || (portrait ? 138 : 122),
+        scale: portrait ? 0.95 : (opts.scale || 1.15),
+      });
+    },
+
+    /** 同心彩色圆环烟花（高空秩序感几何图案） */
+    ringSalvo({ count = 2, radius = 30, rings = 2, paletteKeys = ["gold", "crimsonGold"] } = {}) {
+      const portrait = camera.aspect < 1;
+      const span = portrait ? 48 : 128;
+      for (let i = 0; i < count; i++) {
+        const x = count === 1 ? 28 : (i / (count - 1) - 0.5) * (span * 1.28) + (portrait ? 16 : 16);
+        const y = (portrait ? 142 : 118) + (i % 2) * 14;
+        if (fireworks.isTextProtectedAt?.(x, y, 38)) continue;
+        fireworks.burstRing(new THREE.Vector3(x, y, -118), {
+          rings,
+          paletteKeys,
+          radius: radius * 1.18,
+          scale: portrait ? 0.78 : 1.05,
+          rotationDeg: i * 19,
+        });
+      }
+      skyFlash = Math.min(0.85, skyFlash + 0.2);
+      onExplodeSound?.(0.95, 0.1);
+    },
+
+    /** 宽幅金丝垂柳瀑布（横向铺满高空） */
+    willowCurtains({ count = 2, y = 136 } = {}) {
+      const portrait = camera.aspect < 1;
+      for (let i = 0; i < count; i++) {
+        const x = portrait ? (i === 0 ? -12 : 28) : (i - (count - 1) * 0.5) * 92 + 8;
+        fireworks.burstWillowCurtain(new THREE.Vector3(x, y + (i % 2) * 8, -128), portrait ? 0.72 : 1.05);
+      }
+      skyFlash = Math.min(0.85, skyFlash + 0.35);
+      onExplodeSound?.(1.35, 0.14);
+    },
+
+    /** 一次性大批升空孔明灯（不散布成一团，按正弦层叠分布） */
+    releaseLanternWave(count = 12) {
+      const n = Math.min(24, Math.max(1, count));
+      for (let k = 0; k < n; k++) {
+        const frac = k / Math.max(1, n - 1);
+        const x = (frac - 0.5) * 130 + (Math.random() - 0.5) * 8;
+        const z = -12 - (k % 4) * 14 + (Math.random() - 0.5) * 8;
+        lanterns.release({ x, z });
+      }
+    },
 
     /** 高分辨率离屏原生 3:4 海报渲染（1080×1440，完整一体构图，非截屏拉伸或方图硬拼） */
     renderPosterSceneDataUrl(width = 1080, height = 1440) {

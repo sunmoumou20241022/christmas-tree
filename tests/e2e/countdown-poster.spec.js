@@ -50,6 +50,12 @@ test.describe("江畔跨年：10 秒倒数、零点仪式与海报", () => {
     expect(finaleOverlap).toEqual([]);
 
     // 生成新年海报并打开预览弹窗
+    // 零点祝福页直接重播烟花盛典按钮可用且不离开祝福页
+    await page.click("#btn-show-again");
+    await expect(page.locator("#finale")).toBeVisible();
+    await page.waitForFunction(() => window.__nye.getState().phase === "midnight");
+    await page.waitForTimeout(500);
+
     await page.click("#btn-save-poster");
     await page.waitForFunction(() => window.__nye.getState().posterModalOpen === true, null, { timeout: 20000 });
     await expect(page.locator("#poster-modal")).toBeVisible();

@@ -63,6 +63,8 @@ const world = createWorld({
   onExplodeSound: (power, delay) => { if (soundEnabled) audio.explode(power, delay); },
 });
 world.city.setYearText(String(targetYear));
+// 空闲预生成无人机 10~1 数字点阵缓存，避免倒数每秒换数字时现场扫描画布卡顿
+setTimeout(() => { try { world.prewarmDroneDigits(); } catch (_) {} }, 400);
 
 // ---------------- 轻提示（节流，不刷屏） ----------------
 let toastTimer = null;
@@ -78,12 +80,15 @@ function showToast(text, duration = 2600, force = false) {
   toastTimer = setTimeout(() => { el.hidden = true; }, duration);
 }
 
-// ---------------- 状态机与延迟时间线（跟随仿真时钟，切后台不丢失节奏） ----------------
+// ---------------- 状态机与延迟时间线（使用真实墙钟，低帧率设备也能准点推进烟花波次） ----------------
 let phase = "intro";
 let simTime = 0;
 const timeline = [];
 function scheduleAt(delaySec, fn) {
-  timeline.push({ due: simTime + delaySec, fn });
+  timeline.push({ duePerf: performance.now() + delaySec * 1000, fn });
+}
+function clearTimeline() {
+  timeline.length = 0;
 }
 
 let zen = false;
@@ -135,44 +140,55 @@ window.addEventListener("pointermove", (e) => {
 }, { passive: true });
 
 // ---------------- 倒数与零点仪式 ----------------
-function cameraAspectX() { return window.innerWidth < window.innerHeight ? 14 : 68; }
-function cameraAspectY() { return window.innerWidth < window.innerHeight ? 150 : 132; }
+function cameraAspectX() { return window.innerWidth < window.innerHeight ? -4 : -96; }
+function cameraAspectY() { return window.innerWidth < window.innerHeight ? 138 : 108; }
 
-let cd = null; // { isReal, startedAtPerf, startedSim, lastShownNum, grandPlayed:Set }
+let cd = null; // { isReal, startedAtPerf, lastShownNum, beatAt, grandPlayed:Set }
+let midnightShow = null; // { startedAtPerf }
 let autoTriggeredTarget = false;
+
+function droneCenter() {
+  return { x: cameraAspectX(), y: cameraAspectY(), z: -124 };
+}
 
 function startCountdown(isReal = false) {
   if (cd) return;
   stopAutoDemo();
   closePosterModal();
+  clearTimeline();
+  midnightShow = null;
   $("finale").hidden = true;
   $("intro").classList.add("is-leaving");
   setTimeout(() => { if (phase !== "intro") $("intro").hidden = true; }, 800);
 
-  $("hud-brand").hidden = false;
+  $("hud-brand").hidden = true;
   $("hud-tools").hidden = false;
-  $("hud-dock").hidden = true; // 倒数期间收起底部按钮，画面纯净
+  $("hud-dock").hidden = true; // 倒数期间收起底部按钮，全城演出占满画面
 
   phase = "countdown";
   appEl.dataset.phase = "countdown";
   cd = {
     isReal,
     startedAtPerf: performance.now(),
-    startedSim: simTime,
-    lastShownNum: null,
+    lastShownNum: 10,
+    beatAt: performance.now(),
     grandPlayed: new Set(),
+    holdNumber: null,
   };
   $("countdown-layer").hidden = false;
   $("cd-eyebrow").innerHTML = `COUNTDOWN TO <span>${targetYear}</span>`;
   $("cd-sub").textContent = isReal ? "新岁将至 · 共迎零点" : "愿新岁 · 万事胜意";
   renderCountdownNumber(10);
-  cd.lastShownNum = 10;
   world.setBuildingLed("countdown", 10, 1, String(targetYear));
-  // 无人机编队拼出天空倒数数字（放在高空干净空域，与主楼 LED 联动）
-  world.setDroneText("10", { x: cameraAspectX(), y: cameraAspectY(), z: -124 });
-  if (soundEnabled || audio.setEnabled) {
-    audio.bell(196, 0.8);
-  }
+  world.setDroneText("10", droneCenter());
+  world.setCityShow({ energy: 0.5, beatAge: 0, step: 10, converge: 0, midnight: false });
+  if (!soundEnabled) setSound(true);
+  cd.startedAtPerf = performance.now(); // 时钟起点对齐到场景与 LED 初始化完成、画面即将渲染的那一刻
+  cd.beatAt = cd.startedAtPerf;
+  audio.bell(196, 0.85);
+  audio.taiko(0.9);
+  // 开场一轮两侧低礼花宣告倒数开始（避开主楼 LED）
+  world.fanSalvo({ groups: 2, count: 28, spreadDeg: 44, speed: 34, paletteKey: "champagne" });
 }
 
 function renderCountdownNumber(n) {
@@ -181,12 +197,52 @@ function renderCountdownNumber(n) {
   el.classList.remove("pulse");
   void el.offsetWidth; // 重启动画
   el.classList.add("pulse");
+  const layer = $("countdown-layer");
+  layer.dataset.step = String(n);
+  layer.classList.remove("beat");
+  void layer.offsetWidth;
+  layer.classList.add("beat");
 }
 
-function updateCountdownStep(dt) {
+function triggerCountdownBeat(n) {
+  cd.lastShownNum = n;
+  cd.beatAt = performance.now();
+  cd.grandPlayed.add(n);
+  renderCountdownNumber(n);
+  audio.tick(n);
+  audio.taiko(n <= 3 ? 1.15 : 0.65 + (10 - n) * 0.03);
+  world.setDroneText(String(n), droneCenter());
+
+  if (n >= 6) {
+    // 10~6 秒：两侧低位扇面礼炮 + 无人机数字 + 楼群灯光波浪
+    world.fanSalvo({ groups: 2, count: 14, spreadDeg: 46, speed: 36, paletteKey: n % 2 === 0 ? "champagne" : "gold" });
+    world.rocketFanSalvo({ perGroup: 2, targetY: 112 });
+  } else if (n >= 3) {
+    // 5~3 秒：多组同步扇形火箭齐射（5 组同升空同炸）+ 低空扇形彗尾
+    world.rocketFanSalvo({ perGroup: 3, targetY: 118, paletteKeys: n === 4 ? ["crimsonGold", "champagne"] : ["champagne", "gold"] });
+    world.fanSalvo({ groups: 2, count: 14, spreadDeg: 50, speed: 40, paletteKey: "champagne" });
+  } else if (n === 2) {
+    // 2 秒：中国红立体星环 + 两翼火箭齐射，探照灯向塔尖汇聚
+    world.ringSalvo({ count: 3, radius: 30, rings: 2, paletteKeys: ["crimsonGold", "gold"] });
+    world.rocketFanSalvo({ perGroup: 4, targetY: 124, paletteKeys: ["gold", "crimsonGold", "champagne"] });
+  } else if (n === 1) {
+    // 最后 1 秒：全城光束汇聚塔尖，高空金色星环 + 扇形齐射拉满蓄势
+    world.fanSalvo({ groups: 5, count: 18, spreadDeg: 64, speed: 44, paletteKey: "champagne" });
+    world.ringSalvo({ count: 2, radius: 28, rings: 1, paletteKeys: ["champagne"] });
+    world.releaseLanternWave(10);
+    world.setCityShow({ energy: 1.3, beatAge: 0, step: 1, converge: 1.0, midnight: false });
+  }
+}
+
+function updateCountdownStep() {
   if (!cd) return;
   let n;
   let secProgress;
+  if (cd.holdNumber !== null && cd.holdNumber !== undefined) {
+    n = cd.holdNumber;
+    secProgress = 0.55;
+    if (cd.lastShownNum !== n) triggerCountdownBeat(n);
+  } else
   if (cd.isReal) {
     const remainMs = targetMs - Date.now();
     if (remainMs <= 0) {
@@ -205,22 +261,32 @@ function updateCountdownStep(dt) {
     secProgress = 1 - (elapsed % 1);
   }
 
-  if (n !== cd.lastShownNum) {
-    cd.lastShownNum = n;
-    renderCountdownNumber(n);
-    audio.tick(n);
-    world.setDroneText(String(n), { x: cameraAspectX(), y: cameraAspectY(), z: -124 });
-    // 后段烟花：倒数前 5 秒只两侧低位小礼花预热（不糊天空和主塔 LED）
-    if (n <= 5 && n >= 2 && !cd.grandPlayed.has(n)) {
-      cd.grandPlayed.add(n);
-      world.launchFireworks({ count: 1, grand: false });
-    }
+  if (n < cd.lastShownNum) {
+    // 切后台恢复时可能跨多秒，只播当前最新数字的节拍
+    triggerCountdownBeat(n);
   }
-  world.setBuildingLed("countdown", n, secProgress);
+  const progressByNum = Math.max(0, Math.min(1, (10 - n + (1 - secProgress)) / 10));
+  world.setBuildingLed("countdown", n, 1 - secProgress);
+
+  // 倒数全程能量从 0.5 爬升到 1.1，探照灯在最后 3.5 秒汇聚向塔尖
+  const now = performance.now();
+  const beatAge = (now - cd.beatAt) / 1000;
+  const converge = n <= 3 ? clampNum((4 - n + (1 - secProgress) * 0.5) / 3, 0, 1) : 0;
+  world.setCityShow({
+    energy: 0.5 + (10 - n) * 0.055 + (10 - n) * secProgress * 0.055,
+    beatAge,
+    step: n,
+    converge,
+    midnight: false,
+    progress: progressByNum,
+  });
 }
+
+function clampNum(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
 function runMidnight(isPreview = true) {
   stopAutoDemo();
+  clearTimeline();
   cd = null;
   phase = "midnight";
   appEl.dataset.phase = "midnight";
@@ -231,40 +297,103 @@ function runMidnight(isPreview = true) {
   $("finale").hidden = false;
   $("intro").hidden = true;
 
+  const show = { startedAtPerf: performance.now() };
+  midnightShow = show;
+  const alive = () => phase === "midnight" && midnightShow === show;
+  const later = (sec, fn) => scheduleAt(sec, () => { if (alive()) fn(); });
+
   world.setBuildingLed("newyear", null, 0, String(targetYear));
-
-  // 招牌年份文字烟花（专属高层净空区），四周陪衬烟花分层错时绽放，绝不第一时间盖顶糊字
-  world.celebrateTextFirework(1.08, String(targetYear));
-  world.launchFireworks({ count: 2, grand: false });
-
-  for (let i = 0; i < 5; i++) {
-    scheduleAt(i * 0.32, () => {
-      if (phase === "midnight") world.releaseLantern({ x: (i - 2) * 14 + (Math.random() - 0.5) * 6, z: -20 + Math.random() * 22 });
-    });
-  }
   audio.fanfare();
 
-  const waves = [
-    { at: 3.6, lanterns: 3, fw: { count: 3, grand: false } },
-    { at: 6.8, lanterns: 4, fw: { count: 4, grand: true } },
-    { at: 10.2, lanterns: 4, fw: { count: 5, grand: true } },
-    { at: 14.2, lanterns: 5, fw: { count: 6, grand: true } },
-  ];
-  for (const w of waves) {
-    scheduleAt(w.at, () => {
-      if (phase !== "midnight") return;
-      world.launchFireworks(w.fw);
-      for (let k = 0; k < w.lanterns; k++) {
-        scheduleAt(k * 0.22, () => {
-          if (phase === "midnight" || phase === "live") world.releaseLantern();
-        });
-      }
-    });
-  }
+  // ========== 第 0 秒 · 破晓齐射（先声夺人）：3 排共 12 发火箭同时升空 1.05s 后满屏扇面齐爆 + 江面 5 组扇形礼炮 + 22 盏灯齐放 ==========
+  world.setCityShow({ energy: 1.5, beatAge: 0, step: 0, converge: 0, midnight: true, midnightAge: 0 });
+  world.rocketFanSalvo({ origins: [-132, 132, -66, 68], perGroup: 4, targetY: 120, paletteKeys: ["champagne", "crimsonGold", "gold", "champagne"], scale: 1.22 });
+  world.fanSalvo({ groups: 5, count: 22, spreadDeg: 68, speed: 46, paletteKey: "champagne" });
+  world.releaseLanternWave(22);
+
+  // 1.5 秒：上一轮火箭刚炸开时，2027 巨型文字烟花在天幕右侧高空聚字（视觉接续，无缝高潮）
+  later(1.55, () => {
+    world.celebrateTextFirework(1.08, String(targetYear));
+    audio.bell(523.25, 0.75);
+    audio.taiko(1.0);
+  });
+
+  // 3.4 秒 · 第 2 幕：金雨垂柳瀑布（3 幅横向宽幅金丝帘同时垂落 + 低空扇形伴舞）
+  later(3.4, () => {
+    world.willowCurtains({ count: 3, y: 140 });
+    world.fanSalvo({ groups: 3, count: 16, spreadDeg: 56, speed: 38, paletteKey: "amberGold" });
+  });
+  later(5.2, () => {
+    world.rocketFanSalvo({ origins: [-110, 110], perGroup: 3, targetY: 124, paletteKeys: ["champagne", "iceGold"], scale: 1.05 });
+  });
+
+  // 6.6 秒 · 第 3 幕：中国红与香槟星环交响（3 组立体双星环 + 扇形礼炮）
+  later(6.6, () => {
+    world.ringSalvo({ count: 3, radius: 32, rings: 2, paletteKeys: ["crimsonGold", "champagne"] });
+    world.releaseLanternWave(16);
+    audio.bell(196, 0.6);
+  });
+  later(8.0, () => {
+    world.rocketFanSalvo({ origins: [-124, -36, 52, 126], perGroup: 3, targetY: 122, paletteKeys: ["crimsonGold", "gold", "champagne"], scale: 1.12 });
+  });
+  later(9.6, () => {
+    world.ringSalvo({ count: 2, radius: 34, rings: 2, paletteKeys: ["iceGold", "champagne"] });
+    world.fanSalvo({ groups: 4, count: 16, spreadDeg: 60, speed: 42, paletteKey: "gold" });
+  });
+
+  // 11.2 秒 · 第 4 幕：星闪锦冠高潮（5 组 15 发火箭同升同炸 + 宽幅垂柳）
+  later(11.2, () => {
+    world.rocketFanSalvo({ origins: [-132, -64, 0, 66, 132], perGroup: 3, targetY: 126, paletteKeys: ["gold", "champagne", "crimsonGold"], scale: 1.18 });
+    audio.taiko(1.1);
+  });
+  later(12.8, () => {
+    world.willowCurtains({ count: 3, y: 142 });
+    world.fanSalvo({ groups: 4, count: 16, spreadDeg: 62, speed: 42, paletteKey: "champagne" });
+  });
+
+  // 14.4 秒 · 第 5 幕：终章超级大合奏（低空扇形 + 中空星环 + 高空垂柳 + 5 组齐射火箭多层同时引爆）
+  later(14.4, () => {
+    world.fanSalvo({ groups: 5, count: 24, spreadDeg: 72, speed: 50, paletteKey: "champagne" });
+    world.ringSalvo({ count: 3, radius: 32, rings: 2, paletteKeys: ["gold", "iceGold"] });
+    world.rocketFanSalvo({ origins: [-128, -42, 42, 128], perGroup: 3, targetY: 128, paletteKeys: ["champagne", "crimsonGold", "gold"], scale: 1.15 });
+    world.releaseLanternWave(22);
+    audio.bell(130.81, 0.95);
+    audio.cymbal();
+  });
+  later(16.2, () => {
+    world.willowCurtains({ count: 3, y: 146 });
+    world.rocketFanSalvo({ origins: [-96, 0, 96], perGroup: 3, targetY: 124, paletteKeys: ["champagne", "gold"], scale: 1.1 });
+  });
+  later(18.0, () => {
+    world.ringSalvo({ count: 2, radius: 30, rings: 2, paletteKeys: ["champagne", "crimsonGold"] });
+    world.fanSalvo({ groups: 4, count: 18, spreadDeg: 64, speed: 42, paletteKey: "gold" });
+  });
+
+  // 18.5 秒后收束为温柔的零点星环与持续返场烟花（保持午夜氛围，每 ~5 秒一轮空中礼花直至离开）
+  later(19.5, () => {
+    world.setDroneRing();
+    scheduleMidnightEncore();
+  });
+}
+
+let midnightEncoreTimer = null;
+function scheduleMidnightEncore() {
+  if (midnightEncoreTimer) { clearTimeout(midnightEncoreTimer); midnightEncoreTimer = null; }
+  const tickEncore = () => {
+    if (phase !== "midnight") { midnightEncoreTimer = null; return; }
+    world.launchFireworks({ count: 2, grand: false });
+    if (Math.random() < 0.45) world.fanSalvo({ groups: 3, count: 20, spreadDeg: 54, speed: 36, paletteKey: "champagne" });
+    midnightEncoreTimer = setTimeout(tickEncore, 3800 + Math.random() * 1600);
+  };
+  midnightEncoreTimer = setTimeout(tickEncore, 1600);
 }
 
 function leaveFinaleToLive() {
   if (phase !== "midnight") return;
+  midnightShow = null;
+  clearTimeline();
+  if (midnightEncoreTimer) { clearTimeout(midnightEncoreTimer); midnightEncoreTimer = null; }
+  world.setCityShow({ energy: 0, midnight: false });
   phase = "live";
   appEl.dataset.phase = "live";
   $("finale").hidden = true;
@@ -535,6 +664,7 @@ $("btn-gesture-guide").addEventListener("click", () => {
 
 $("btn-save-poster").addEventListener("click", savePoster);
 $("btn-more-fireworks").addEventListener("click", leaveFinaleToLive);
+$("btn-show-again").addEventListener("click", () => { setSound(true); runMidnight(true); });
 $("btn-replay-cd").addEventListener("click", () => startCountdown(false));
 $("btn-poster-close").addEventListener("click", closePosterModal);
 $("poster-modal").addEventListener("click", (e) => {
@@ -592,15 +722,16 @@ function frame(nowMs) {
   simTime += dt;
 
   // 延迟时间线
-  for (let i = timeline.length - 1; i >= 0; i--) {
-    if (simTime >= timeline[i].due) {
-      const item = timeline.splice(i, 1)[0];
-      item.fn();
-    }
-  }
+  flushDueTimeline();
 
   const pulseTarget = phase === "countdown" ? (cd && cd.lastShownNum <= 3 ? 1.0 : 0.62) : phase === "midnight" ? 0.75 : 0.0;
   const allowAmbient = phase !== "countdown";
+  if (phase === "midnight" && midnightShow) {
+    const mAge = (nowMs - midnightShow.startedAtPerf) / 1000;
+    const showE = mAge < 2 ? 1.6 : mAge < 12 ? 1.15 : mAge < 18.6 ? 1.35 : 0.45;
+    const stepVal = 10 - Math.min(10, Math.floor(mAge));
+    world.setCityShow({ energy: showE, beatAge: mAge < 18 ? 99 : 99, step: stepVal, midnight: true, midnightAge: mAge });
+  }
   world.update(dt, simTime, { pulseTarget, allowAmbientFireworks: allowAmbient });
   world.render();
 
@@ -613,8 +744,18 @@ requestAnimationFrame(frame);
 
 // 倒数数字与真实零点触发由墙钟定时器驱动：即使低性能设备 GPU 帧耗时较长，10 秒仪式仍准点完成。
 // 同一墙钟定时器同时负责大屏无人值守自动演示的进入与节奏编排。
+function flushDueTimeline() {
+  const perfNow = performance.now();
+  for (let i = timeline.length - 1; i >= 0; i--) {
+    if (perfNow >= timeline[i].duePerf) {
+      const item = timeline.splice(i, 1)[0];
+      try { item.fn(); } catch (err) { console.error("timeline step error", err); }
+    }
+  }
+}
 setInterval(() => {
   if (document.hidden) return;
+  flushDueTimeline();
   if (cd) updateCountdownStep(0);
   updateClock(performance.now());
   if (phase === "live" && !cd && !posterModalOpen && !gestures.active && !zen) {
@@ -657,6 +798,11 @@ window.__nye = {
     fireworks: (originScreen) => actionFireworks(originScreen),
     startCountdown: () => startCountdown(false),
     celebrateNow: () => { cd = null; runMidnight(true); },
+    holdCountdownNumber: (n) => {
+      if (!cd) startCountdown(false);
+      cd.holdNumber = n === null ? null : Number(n);
+      cd.startedAtPerf = performance.now() - (10 - cd.holdNumber || 0) * 1000;
+    },
     leaveFinale: () => leaveFinaleToLive(),
     savePoster: () => savePoster(),
     setTargetOffset: (ms) => { targetMs = Date.now() + Number(ms); targetDate = new Date(targetMs); autoTriggeredTarget = false; },
