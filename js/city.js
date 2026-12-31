@@ -61,7 +61,9 @@ const buildingFragment = /* glsl */ `
 
   void main() {
     vec3 n = normalize(vNormalW);
-    vec3 base = mix(vec3(0.007, 0.015, 0.034), vec3(0.016, 0.032, 0.066), clamp(vWorld.y / 70.0, 0.0, 1.0));
+    // 正立面与侧立面不同受光，赋予玻璃幕墙立体体量感而非平面色块
+    float sideShade = abs(n.z) > 0.5 ? 1.0 : 0.58;
+    vec3 base = mix(vec3(0.0045, 0.01, 0.026), vec3(0.012, 0.026, 0.056), clamp(vWorld.y / 72.0, 0.0, 1.0)) * sideShade;
     vec3 col = base;
 
     if (abs(n.y) < 0.5) {
@@ -71,34 +73,39 @@ const buildingFragment = /* glsl */ `
       vec2 cell = vec2(fract(along / 2.25), fract(vWorld.y / 3.2));
       float h = hash21(vec2(colId, rowId) + vSeed * 97.0);
       float h2 = hash21(vec2(rowId, colId) + vSeed * 13.0);
-      float inWin = step(0.30, cell.x) * step(cell.x, 0.68) * step(0.32, cell.y) * step(cell.y, 0.64);
+      float inWin = step(0.28, cell.x) * step(cell.x, 0.70) * step(0.3, cell.y) * step(cell.y, 0.65);
       float bandMask = step(2.4, vWorld.y) * step(vUv.y, 0.968);
-      float floorOn = step(0.24, hash21(vec2(rowId, vSeed * 41.0)));
-      float lit = step(1.0 - (0.13 + vTint * 0.13), h) * inWin * bandMask * floorOn;
+      float floorOn = step(0.3, hash21(vec2(rowId, vSeed * 41.0)));
+      float lit = step(1.0 - (0.14 + vTint * 0.14), h) * inWin * bandMask * floorOn;
 
-      vec3 warmGold = vec3(1.0, 0.62, 0.24);
-      vec3 amber = vec3(1.0, 0.76, 0.40);
-      vec3 iceBlue = vec3(0.46, 0.76, 1.0);
-      vec3 winCol = vTint > 0.86 ? iceBlue : (vTint > 0.45 ? warmGold : amber);
-      float bright = 0.32 + 0.55 * h2;
-      float breathe = 0.92 + 0.08 * sin(uTime * 0.4 + h * 40.0);
+      vec3 warmGold = vec3(1.05, 0.62, 0.22);
+      vec3 amber = vec3(1.0, 0.78, 0.42);
+      vec3 iceBlue = vec3(0.46, 0.72, 1.0);
+      vec3 winCol = vTint > 0.9 ? iceBlue : (vTint > 0.42 ? warmGold : amber);
+      float bright = (0.38 + 0.65 * h2) * mix(0.72, 1.0, sideShade);
+      float breathe = 0.93 + 0.07 * sin(uTime * 0.4 + h * 40.0);
       col += winCol * lit * bright * breathe;
 
-      col += vec3(1.0, 0.58, 0.2) * exp(-vWorld.y * 0.2) * 0.07;
+      // 幕墙竖向金属分隔梃微反光，增强近看建筑细节
+      float mullion = step(cell.x, 0.04);
+      col += vec3(0.03, 0.045, 0.08) * mullion * sideShade * 0.4;
 
-      float edge = smoothstep(0.987, 0.99, vUv.y) * (1.0 - smoothstep(0.993, 0.996, vUv.y));
-      vec3 rimCol = mix(vec3(1.0, 0.64, 0.24), vec3(0.35, 0.72, 1.0), step(0.88, vTint));
-      col += rimCol * edge * (0.2 + uPulse * 0.85);
+      // 底部城市暖金灯火反照与江面薄雾融合
+      col += vec3(1.0, 0.55, 0.16) * exp(-vWorld.y * 0.14) * 0.075 * sideShade;
+
+      float edge = smoothstep(0.986, 0.99, vUv.y) * (1.0 - smoothstep(0.993, 0.996, vUv.y));
+      vec3 rimCol = mix(vec3(1.1, 0.68, 0.26), vec3(0.4, 0.72, 1.0), step(0.9, vTint));
+      col += rimCol * edge * (0.28 + uPulse * 0.95);
 
       float wave = sin(vWorld.y * 0.14 - uTime * 4.5 + vSeed * 6.28);
-      col += vec3(1.0, 0.64, 0.2) * smoothstep(0.86, 1.0, wave) * uPulse * 0.2;
+      col += vec3(1.0, 0.64, 0.2) * smoothstep(0.86, 1.0, wave) * uPulse * 0.26;
     } else {
-      col = vec3(0.004, 0.007, 0.015);
+      col = vec3(0.003, 0.006, 0.014);
     }
 
-    float dist = length(vWorld.xz);
-    float haze = smoothstep(95.0, 250.0, -vWorld.z);
-    col = mix(col, vec3(0.022, 0.036, 0.072), haze * 0.62);
+    float haze = smoothstep(90.0, 250.0, -vWorld.z);
+    // 远景融入深蓝夜色薄雾（低亮度，不让远楼变成亮灰块）
+    col = mix(col, vec3(0.009, 0.014, 0.03), haze * 0.72);
     gl_FragColor = vec4(col, 1.0);
   }
 `;
@@ -233,42 +240,99 @@ export function createCity(scene) {
 
   const rBot = 8.77;
   const rTop = 5.94;
-  const edgeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.95, 0.62, 0.24) });
+  const edgeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.32, 0.86, 0.32) });
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       const p0 = new THREE.Vector3(sx * rBot, 0, sz * rBot);
       const p1 = new THREE.Vector3(sx * rTop, TOWER_H, sz * rTop);
       const len = p0.distanceTo(p1);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.2, len, 0.2), edgeMat);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.24, len, 0.24), edgeMat);
       bar.position.copy(p0).add(p1).multiplyScalar(0.5);
       bar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p1.clone().sub(p0).normalize());
       landmark.add(bar);
     }
   }
-  const topRing = new THREE.Mesh(new THREE.BoxGeometry(rTop * 2 + 0.3, 0.35, rTop * 2 + 0.3), edgeMat);
+  // 正立面左右竖向金属灯肋，框出巨幕仪式感（沿收分斜率贴合塔面）
+  for (const sx of [-1, 1]) {
+    const p0 = new THREE.Vector3(sx * 6.55, 1.5, THREE.MathUtils.lerp(rBot, rTop, 1.5 / TOWER_H) + 0.16);
+    const p1 = new THREE.Vector3(sx * 4.55, TOWER_H - 1, THREE.MathUtils.lerp(rBot, rTop, (TOWER_H - 1) / TOWER_H) + 0.16);
+    const len = p0.distanceTo(p1);
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.14, len, 0.14), edgeMat);
+    rib.position.copy(p0).add(p1).multiplyScalar(0.5);
+    rib.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p1.clone().sub(p0).normalize());
+    landmark.add(rib);
+  }
+  // 镂空方框金檐工具：4 根细条围合，中心留空不发白
+  function makeSquareFrame(size, thick, barH, mat) {
+    const g = new THREE.Group();
+    for (const s of [-1, 1]) {
+      const a = new THREE.Mesh(new THREE.BoxGeometry(size, barH, thick), mat);
+      a.position.set(0, 0, s * (size - thick) / 2);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(thick, barH, size - thick * 2), mat);
+      b.position.set(s * (size - thick) / 2, 0, 0);
+      g.add(a, b);
+    }
+    return g;
+  }
+  const topRing = makeSquareFrame(rTop * 2 + 0.3, 0.22, 0.35, edgeMat);
   topRing.position.y = TOWER_H;
   landmark.add(topRing);
 
-  const crown = new THREE.Mesh(
-    new THREE.ConeGeometry(rTop * 1.25, 10, 4),
-    new THREE.MeshStandardMaterial({ color: 0x2b3a58, metalness: 0.85, roughness: 0.25, emissive: 0x8a5a1c, emissiveIntensity: 0.4 })
-  );
-  crown.rotation.y = Math.PI / 4;
-  crown.position.y = TOWER_H + 5;
-  landmark.add(crown);
+  // 黑金阶梯收分塔冠：双层退台 + 深色灯笼体四角金骨 + 镂空金檐 + 细长尖针
+  const crownGlassMat = new THREE.MeshStandardMaterial({ color: 0x101c33, metalness: 0.85, roughness: 0.28, emissive: 0x1d1408, emissiveIntensity: 0.5 });
+  const tier1 = new THREE.Mesh(new THREE.CylinderGeometry(4.1, 5.85, 4.6, 4), crownGlassMat);
+  tier1.rotation.y = Math.PI / 4;
+  tier1.position.y = TOWER_H + 2.3;
+  landmark.add(tier1);
 
-  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.34, 9, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.35, 0.92, 0.38) }));
-  spire.position.y = TOWER_H + 14;
+  const lanternCrown = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.7, 3.8, 4), crownGlassMat);
+  lanternCrown.rotation.y = Math.PI / 4;
+  lanternCrown.position.y = TOWER_H + 6.5;
+  landmark.add(lanternCrown);
+
+  // 灯笼体四角暖金灯骨（四棱柱旋转 45° 后角点半边长 = r * sqrt(0.5)）
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const q0 = new THREE.Vector3(sx * 2.62, TOWER_H + 4.6, sz * 2.62);
+      const q1 = new THREE.Vector3(sx * 1.77, TOWER_H + 8.4, sz * 1.77);
+      const len = q0.distanceTo(q1);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.15, len, 0.15), edgeMat);
+      bar.position.copy(q0).add(q1).multiplyScalar(0.5);
+      bar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), q1.clone().sub(q0).normalize());
+      landmark.add(bar);
+    }
+  }
+
+  const ringA = makeSquareFrame(5.75, 0.18, 0.24, edgeMat);
+  ringA.position.y = TOWER_H + 4.6;
+  const ringB = makeSquareFrame(3.95, 0.18, 0.24, edgeMat);
+  ringB.position.y = TOWER_H + 8.4;
+  landmark.add(ringA, ringB);
+  const upperCap = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 2.4, 2.4, 4), crownGlassMat);
+  upperCap.rotation.y = Math.PI / 4;
+  upperCap.position.y = TOWER_H + 9.6;
+  landmark.add(upperCap);
+
+  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.26, 11, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 0.96, 0.4) }));
+  spire.position.y = TOWER_H + 16.2;
   landmark.add(spire);
 
   const ledCanvas = document.createElement("canvas");
   ledCanvas.width = 512;
   ledCanvas.height = 1024;
   const ledCtx = ledCanvas.getContext("2d");
+  // 预生成 3x3 LED 像素点阵遮罩图案，一次填充模拟真实 LED 巨幕灯珠颗粒感
+  const ledGridTile = document.createElement("canvas");
+  ledGridTile.width = 3; ledGridTile.height = 3;
+  const gtCtx = ledGridTile.getContext("2d");
+  gtCtx.fillStyle = "rgba(0,0,0,0.34)";
+  gtCtx.fillRect(0, 2, 3, 1);
+  gtCtx.fillRect(2, 0, 1, 3);
+  const ledGridPattern = ledCtx.createPattern(ledGridTile, "repeat");
   const ledTex = new THREE.CanvasTexture(ledCanvas);
   ledTex.colorSpace = THREE.SRGBColorSpace;
   ledTex.anisotropy = 4;
-  const ledMat = new THREE.MeshBasicMaterial({ map: ledTex, color: new THREE.Color(1.0, 1.0, 1.0) });
+  const ledMat = new THREE.MeshBasicMaterial({ map: ledTex, color: new THREE.Color(1.16, 1.1, 0.98) });
   const ledScreen = new THREE.Mesh(new THREE.PlaneGeometry(11.2, 38), ledMat);
   const screenMidY = 31;
   const halfAtScreen = THREE.MathUtils.lerp(rBot, rTop, screenMidY / TOWER_H);
@@ -291,7 +355,9 @@ export function createCity(scene) {
     const H = 1024;
     const mode = ledState.mode;
     const val = ledState.value;
-    const key = `${mode}|${val}|${ledYearText}|${Math.floor(nowSec * 10)}`;
+    // 主题模式文案 10s 一换，仅背景流光缓慢移动，4Hz 刷新足够；倒数/零点模式保持 10Hz 流畅
+    const rate = mode === "countdown" || mode === "newyear" ? 10 : 4;
+    const key = `${mode}|${val}|${ledYearText}|${Math.floor(nowSec * rate)}`;
     if (key === ledState.lastKey) return;
     ledState.lastKey = key;
 
@@ -352,42 +418,57 @@ export function createCity(scene) {
       ctx.stroke();
     } else {
       const phase = Math.floor(nowSec / 10) % 3;
-      ctx.strokeStyle = "rgba(236,196,112,0.26)";
-      ctx.lineWidth = 2.5;
-      for (let r = 118; r <= 190; r += 36) {
-        ctx.beginPath();
-        ctx.arc(W / 2, H * 0.45, r, nowSec * 0.15, nowSec * 0.15 + Math.PI * 1.4);
-        ctx.stroke();
-      }
+      // 深邃黑金底上的细金框线与装饰光弧
+      ctx.strokeStyle = "rgba(236,196,112,0.34)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(W / 2, 290, 190, nowSec * 0.18, nowSec * 0.18 + Math.PI * 1.35);
+      ctx.stroke();
+      ctx.fillStyle = "#e8bf6a";
+      ctx.font = "500 25px 'Outfit', 'Georgia', sans-serif";
+      ctx.fillText("RIVERSIDE · NYE", W / 2, 118);
+      ctx.fillStyle = "rgba(232,190,108,0.72)";
+      ctx.fillRect(W * 0.2, 152, W * 0.6, 2);
+
       if (phase === 0) {
-        ctx.fillStyle = "#f4d186";
-        ctx.font = "600 118px 'Cormorant Garamond', Georgia, serif";
-        ctx.fillText(ledYearText, W / 2, H * 0.45);
-        ctx.fillStyle = "#f0e2c6";
-        ctx.font = "400 52px 'Microsoft YaHei', 'PingFang SC', sans-serif";
-        ctx.fillText("江畔跨年", W / 2, H * 0.63);
+        // 双行巨字 20 / 27：在窄高巨幕上主视觉高度占比 >42%
+        ctx.fillStyle = "#f8d88c";
+        ctx.font = "700 252px Didot, 'Bodoni MT', Georgia, serif";
+        ctx.fillText(ledYearText.slice(0, 2) || "20", W / 2, 352);
+        ctx.fillText(ledYearText.slice(2, 4) || "27", W / 2, 608);
+        ctx.fillStyle = "rgba(232,190,108,0.85)";
+        ctx.fillRect(W * 0.18, 696, W * 0.64, 2.5);
+        ctx.fillStyle = "#f5e6c8";
+        ctx.font = "700 64px 'Microsoft YaHei', 'PingFang SC', sans-serif";
+        ctx.fillText("江畔跨年", W / 2, 788);
+        ctx.fillStyle = "#e6bf6d";
+        ctx.font = "500 26px 'Outfit', sans-serif";
+        ctx.fillText("COUNTDOWN TO 2027", W / 2, 868);
       } else if (phase === 1) {
-        ctx.fillStyle = "#f4d186";
-        ctx.font = "700 88px 'Microsoft YaHei', 'PingFang SC', sans-serif";
-        ctx.fillText("辞旧迎新", W / 2, H * 0.4);
-        ctx.font = "400 78px 'Microsoft YaHei', 'PingFang SC', sans-serif";
-        ctx.fillStyle = "#f0e2c6";
-        ctx.fillText("万事胜意", W / 2, H * 0.53);
-        ctx.fillStyle = "#e6bf6d";
-        ctx.font = "400 30px 'Outfit', sans-serif";
-        ctx.fillText("HAPPY NEW YEAR", W / 2, H * 0.67);
+        // 竖排巨字「辞旧迎新」：纵向单字直书填满窄高屏体，主文案跨度约 56%
+        const chars = "辞旧迎新".split("");
+        ctx.fillStyle = "#f7d788";
+        ctx.font = "700 126px 'Microsoft YaHei', 'PingFang SC', sans-serif";
+        chars.forEach((ch, idx) => ctx.fillText(ch, W / 2, 268 + idx * 152));
+        ctx.fillStyle = "#f2e3c2";
+        ctx.font = "500 44px 'Microsoft YaHei', 'PingFang SC', sans-serif";
+        ctx.fillText("万事胜意", W / 2, 872);
       } else {
-        ctx.fillStyle = "#f4d186";
-        ctx.font = "400 64px 'Microsoft YaHei', 'PingFang SC', sans-serif";
-        ctx.fillText("平安喜乐", W / 2, H * 0.39);
-        ctx.font = "400 52px 'Microsoft YaHei', 'PingFang SC', sans-serif";
-        ctx.fillStyle = "#f0e2c6";
-        ctx.fillText("岁岁常欢", W / 2, H * 0.52);
-        ctx.fillStyle = "#e6bf6d";
-        ctx.font = "400 30px 'Outfit', sans-serif";
-        ctx.fillText("HELLO NEW YEAR", W / 2, H * 0.66);
+        const chars = "平安喜乐".split("");
+        ctx.fillStyle = "#f7d788";
+        ctx.font = "700 126px 'Microsoft YaHei', 'PingFang SC', sans-serif";
+        chars.forEach((ch, idx) => ctx.fillText(ch, W / 2, 268 + idx * 152));
+        ctx.fillStyle = "#f2e3c2";
+        ctx.font = "500 46px 'Microsoft YaHei', 'PingFang SC', sans-serif";
+        ctx.fillText("岁岁常欢", W / 2, 872);
       }
+      ctx.fillStyle = "rgba(232,190,108,0.55)";
+      ctx.fillRect(W * 0.18, 912, W * 0.64, 2);
     }
+
+    // 叠加 LED 灯珠网格遮罩，形成真实屏幕肌理
+    ctx.fillStyle = ledGridPattern;
+    ctx.fillRect(0, 0, W, H);
     ledTex.needsUpdate = true;
   }
   drawLed(0);
@@ -414,11 +495,11 @@ export function createCity(scene) {
     emissiveIntensity: 0.28,
   });
   const towerPylonMat = new THREE.MeshStandardMaterial({
-    color: 0x2c3b56,
-    roughness: 0.44,
-    metalness: 0.3,
-    emissive: 0x3b2d18,
-    emissiveIntensity: 0.38,
+    color: 0x2a3954,
+    roughness: 0.4,
+    metalness: 0.38,
+    emissive: 0x4d3619,
+    emissiveIntensity: 0.46,
   });
   const deckY = 10.5;
   const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(9.5, 1.6, bridgeLen), deckMat);
@@ -433,65 +514,75 @@ export function createCity(scene) {
   const towerTs = [0.31, 0.69];
   const cablePts = [];
   const cableLightPos = [];
+  const pylonGoldMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 0.85, 0.34) });
   for (const t of towerTs) {
     const localZ = (t - 0.5) * bridgeLen;
-    const towerH = 46;
+    const towerH = 49;
     for (const side of [-1, 1]) {
-      // A 字流线塔腿：底部外展 ±6.2，顶部向内收拢到 ±1.6，顶上加香槟金塔冠
-      const p0 = new THREE.Vector3(side * 6.2, 0, localZ);
-      const p1 = new THREE.Vector3(side * 1.6, towerH, localZ);
+      // 门型斜拉桥塔：挺拔双立柱轻微内收，配横梁与完整金色轮廓灯带
+      const p0 = new THREE.Vector3(side * 6.4, 0, localZ);
+      const p1 = new THREE.Vector3(side * 4.4, towerH, localZ);
       const legLen = p0.distanceTo(p1);
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.35, legLen, 4), towerPylonMat);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.45, legLen, 4), towerPylonMat);
       leg.rotation.y = Math.PI / 4;
       leg.position.copy(p0).add(p1).multiplyScalar(0.5);
       leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p1.clone().sub(p0).normalize());
       bridgeDeck.add(leg);
-      // 拉索锚点沿塔身上段（z 方向前后扇形展开，每侧 5 根细索，克制的真实结构感）
-      for (let kk = 0; kk < 5; kk++) {
-        const topH = 25 + kk * 4.0;
-        const anchorOffset = 11 + kk * 6.0;
+
+      // 立柱前后两侧金色轮廓灯带（内外侧各一条）
+      for (const zOff of [-1.1, 1.1]) {
+        const q0 = new THREE.Vector3(side * 6.4 - side * 0.1, 0.8, localZ + zOff);
+        const q1 = new THREE.Vector3(side * 4.4 - side * 0.05, towerH - 0.6, localZ + zOff * 0.86);
+        const len = q0.distanceTo(q1);
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.15, len, 0.12), pylonGoldMat);
+        strip.position.copy(q0).add(q1).multiplyScalar(0.5);
+        strip.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), q1.clone().sub(q0).normalize());
+        bridgeDeck.add(strip);
+      }
+
+      // 扇形/竖琴拉索：每塔腿前后各 7 根，构图饱满
+      for (let kk = 0; kk < 7; kk++) {
+        const topH = 24 + kk * 3.5;
+        const anchorOffset = 10 + kk * 5.4;
         for (const dirSign of [-1, 1]) {
           const anchorZ = localZ + dirSign * anchorOffset;
           if (anchorZ < -bridgeLen / 2 + 2 || anchorZ > bridgeLen / 2 - 2) continue;
-          cablePts.push(side * 3.8, topH, localZ, side * 4.5, deckY + 0.9, anchorZ);
+          const legXAtTop = THREE.MathUtils.lerp(6.4, 4.4, topH / towerH) * side;
+          cablePts.push(legXAtTop, topH, localZ, side * 4.7, deckY + 0.85, anchorZ);
         }
       }
     }
-    // 塔顶香槟金小塔冠
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(1.5, 2.4, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.55, 0.38, 0.16) }));
-    cap.rotation.y = Math.PI / 4;
-    cap.position.set(0, towerH + 1.4, localZ);
-    bridgeDeck.add(cap);
-    // 下横梁装饰金线
-    const crossMid = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.9, 1.3), towerPylonMat);
-    crossMid.position.set(0, deckY + 3.5, localZ);
+    // 门型双横梁（上横梁 + 桥下装饰横梁），形成清晰的建筑门户剪影
+    const crossTop = new THREE.Mesh(new THREE.BoxGeometry(10.6, 1.5, 1.8), towerPylonMat);
+    crossTop.position.set(0, towerH - 1.4, localZ);
+    bridgeDeck.add(crossTop);
+    const crossTopLight = new THREE.Mesh(new THREE.BoxGeometry(10.7, 0.2, 1.85), pylonGoldMat);
+    crossTopLight.position.set(0, towerH - 0.65, localZ);
+    bridgeDeck.add(crossTopLight);
+
+    const crossMid = new THREE.Mesh(new THREE.BoxGeometry(11.2, 1.1, 1.5), towerPylonMat);
+    crossMid.position.set(0, deckY + 5.2, localZ);
     bridgeDeck.add(crossMid);
+    const crossMidLight = new THREE.Mesh(new THREE.BoxGeometry(11.3, 0.16, 1.55), pylonGoldMat);
+    crossMidLight.position.set(0, deckY + 5.8, localZ);
+    bridgeDeck.add(crossMidLight);
+
+    // 塔顶金色灯珠
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.55, 2.2), pylonGoldMat);
+    cap.position.set(0, towerH + 0.1, localZ);
+    bridgeDeck.add(cap);
   }
   const bridgeLightGeo = new THREE.BufferGeometry();
   bridgeLightGeo.setAttribute("position", new THREE.Float32BufferAttribute([...bridgeLightPos, ...cableLightPos], 3));
-  // 塔顶金色竖向轮廓灯带（细面片自发光，确保桥塔在深蓝夜色中清晰挺拔）
-  const pylonStripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.95, 0.68, 0.28) });
-  for (const t of towerTs) {
-    const localZ = (t - 0.5) * bridgeLen;
-    for (const side of [-1, 1]) {
-      const p0 = new THREE.Vector3(side * 6.2 - side * 0.18, 0.5, localZ + 1.02);
-      const p1 = new THREE.Vector3(side * 1.6 - side * 0.18, 45.5, localZ + 0.72);
-      const len = p0.distanceTo(p1);
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.13, len, 0.08), pylonStripMat);
-      strip.position.copy(p0).add(p1).multiplyScalar(0.5);
-      strip.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p1.clone().sub(p0).normalize());
-      bridgeDeck.add(strip);
-    }
-  }
   bridgeDeck.add(
     new THREE.Points(
       bridgeLightGeo,
       new THREE.PointsMaterial({
-        color: new THREE.Color(1.25, 0.88, 0.38),
-        size: 0.55,
+        color: new THREE.Color(1.35, 0.92, 0.4),
+        size: 0.62,
         sizeAttenuation: true,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.95,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
@@ -500,37 +591,29 @@ export function createCity(scene) {
 
   const cableGeo = new THREE.BufferGeometry();
   cableGeo.setAttribute("position", new THREE.Float32BufferAttribute(cablePts, 3));
-  bridgeDeck.add(new THREE.LineSegments(cableGeo, new THREE.LineBasicMaterial({ color: 0x8c744c, transparent: true, opacity: 0.11 })));
-
-  const CAR_COUNT = 70;
-  const carPositions = new Float32Array(CAR_COUNT * 3);
-  const carColors = new Float32Array(CAR_COUNT * 3);
-  const carData = [];
-  for (let i = 0; i < CAR_COUNT; i++) {
-    const dir = i % 2 === 0 ? 1 : -1;
-    const lane = dir > 0 ? 2.3 + rand() * 1.2 : -2.3 - rand() * 1.2;
-    carData.push({ z: rand() * bridgeLen, speed: (12 + rand() * 8) * dir, lane });
-    const c = dir > 0 ? [1.4, 1.2, 0.85] : [1.5, 0.22, 0.14];
-    carColors[i * 3] = c[0];
-    carColors[i * 3 + 1] = c[1];
-    carColors[i * 3 + 2] = c[2];
-  }
-  const carGeo = new THREE.BufferGeometry();
-  carGeo.setAttribute("position", new THREE.BufferAttribute(carPositions, 3));
-  carGeo.setAttribute("color", new THREE.BufferAttribute(carColors, 3));
   bridgeDeck.add(
-    new THREE.Points(
-      carGeo,
-      new THREE.PointsMaterial({
-        size: 0.8,
-        vertexColors: true,
-        sizeAttenuation: true,
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
+    new THREE.LineSegments(
+      cableGeo,
+      new THREE.LineBasicMaterial({ color: 0xe0b363, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false })
     )
   );
+
+  // 桥面车流长曝光光轨（InstancedMesh 细长发亮条，1 次 draw call）
+  const CAR_COUNT = 76;
+  const carGeo = new THREE.BoxGeometry(0.2, 0.2, 5.2);
+  const carMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const carMesh = new THREE.InstancedMesh(carGeo, carMat, CAR_COUNT);
+  carMesh.frustumCulled = false;
+  const carData = [];
+  const carDummy = new THREE.Object3D();
+  for (let i = 0; i < CAR_COUNT; i++) {
+    const dir = i % 2 === 0 ? 1 : -1;
+    const lane = dir > 0 ? 2.1 + rand() * 1.4 : -2.1 - rand() * 1.4;
+    carData.push({ z: rand() * bridgeLen, speed: (14 + rand() * 9) * dir, lane });
+    carMesh.setColorAt(i, new THREE.Color(...(dir > 0 ? [1.5, 1.15, 0.62] : [1.45, 0.22, 0.12])));
+  }
+  if (carMesh.instanceColor) carMesh.instanceColor.needsUpdate = true;
+  bridgeDeck.add(carMesh);
 
   const shorePts = [];
   for (let x = -340; x <= 340; x += 0.9) shorePts.push(x, 1.0, -88 + Math.sin(x * 0.012) * 2);
@@ -554,8 +637,8 @@ export function createCity(scene) {
   group.add(shoreGround);
 
   const beams = [];
-  const properBeamGeo = new THREE.CylinderGeometry(2.4, 0.2, 170, 24, 1, true);
-  properBeamGeo.translate(0, 85, 0);
+  const properBeamGeo = new THREE.CylinderGeometry(3.4, 0.22, 195, 24, 1, true);
+  properBeamGeo.translate(0, 97.5, 0);
   const beamVertexShader = `
     varying vec2 vUv;
     varying vec3 vNormalV;
@@ -576,8 +659,8 @@ export function createCity(scene) {
     varying vec3 vViewDir;
     void main() {
       float facing = abs(dot(normalize(vNormalV), normalize(vViewDir)));
-      float softEdge = pow(facing, 4.5);
-      float fadeLen = pow(1.0 - clamp(vUv.y, 0.0, 1.0), 2.6) * smoothstep(0.0, 0.2, vUv.y);
+      float softEdge = pow(facing, 6.5);
+      float fadeLen = pow(1.0 - clamp(vUv.y, 0.0, 1.0), 2.2) * smoothstep(0.0, 0.1, vUv.y);
       float a = softEdge * fadeLen * uIntensity;
       gl_FragColor = vec4(uColor * a, 1.0);
     }
@@ -593,22 +676,23 @@ export function createCity(scene) {
       side: THREE.DoubleSide,
     });
   }
-  const beamColors = [0xffd28c, 0xf6e0b4, 0xffc879, 0xd8ecff, 0xffcf82, 0xf7dc9c];
+  const beamColors = [0xffb84d, 0xffcf70, 0xf5a623, 0xffd27a, 0xffbe5c, 0xe8962e];
   const beamAnchors = [
-    [-68, 30, -120],
-    [-44, 40, -126],
-    [16, 38, -122],
-    [38, 30, -116],
-    [62, 36, -124],
-    [88, 28, -118],
+    [-74, 28, -120],
+    [-48, 40, -126],
+    [-22, 36, -122],
+    [14, 38, -122],
+    [42, 30, -116],
+    [68, 36, -124],
+    [96, 28, -118],
   ];
   beamAnchors.forEach((a, i) => {
     const pivot = new THREE.Group();
     pivot.position.set(a[0], a[1], a[2]);
-    const mat = makeBeamMat(beamColors[i], 0.032);
+    const mat = makeBeamMat(beamColors[i % beamColors.length], 0.07);
     pivot.add(new THREE.Mesh(properBeamGeo, mat));
     group.add(pivot);
-    beams.push({ pivot, mat, phase: i * 1.05, baseX: -0.32 + (i % 3) * 0.3 });
+    beams.push({ pivot, mat, phase: i * 0.95, baseX: -0.38 + (i % 4) * 0.25 });
   });
 
 
@@ -657,22 +741,21 @@ export function createCity(scene) {
 
       beaconMat.opacity = 0.3 + 0.5 * (0.5 + 0.5 * Math.sin(t * 2.2));
 
-      const speed = 0.3 + pulseLevel * 1.4;
+      const speed = 0.32 + pulseLevel * 1.3;
       beams.forEach((b, i) => {
-        b.pivot.rotation.z = Math.sin(t * speed + b.phase) * (0.32 + pulseLevel * 0.14) + b.baseX;
-        b.pivot.rotation.x = Math.cos(t * speed * 0.8 + b.phase) * 0.18;
-        b.mat.uniforms.uIntensity.value = 0.032 + pulseLevel * 0.06 + 0.012 * Math.sin(t * 1.3 + i);
+        b.pivot.rotation.z = Math.sin(t * speed + b.phase) * (0.34 + pulseLevel * 0.12) + b.baseX;
+        b.pivot.rotation.x = Math.cos(t * speed * 0.8 + b.phase) * 0.16;
+        b.mat.uniforms.uIntensity.value = 0.072 + pulseLevel * 0.085 + 0.018 * Math.sin(t * 1.3 + i);
       });
 
-      const posAttr = carGeo.attributes.position;
       for (let i = 0; i < CAR_COUNT; i++) {
         const c = carData[i];
         c.z = (((c.z + c.speed * dt) % bridgeLen) + bridgeLen) % bridgeLen;
-        posAttr.array[i * 3] = c.lane;
-        posAttr.array[i * 3 + 1] = deckY + 1.2;
-        posAttr.array[i * 3 + 2] = c.z - bridgeLen / 2;
+        carDummy.position.set(c.lane, deckY + 1.2, c.z - bridgeLen / 2);
+        carDummy.updateMatrix();
+        carMesh.setMatrixAt(i, carDummy.matrix);
       }
-      posAttr.needsUpdate = true;
+      carMesh.instanceMatrix.needsUpdate = true;
 
       for (const s of ships) {
         const span = 320;

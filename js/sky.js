@@ -32,14 +32,15 @@ export function createSky(scene) {
       void main() {
         vec3 dir = normalize(vWorld);
         float h = clamp(dir.y, -0.1, 1.0);
-        vec3 horizon = vec3(0.058, 0.046, 0.08);   // 地平线紫铜色城市光污染
-        vec3 midSky = vec3(0.014, 0.028, 0.066);   // 靛蓝
-        vec3 zenith = vec3(0.004, 0.01, 0.028);    // 深午夜蓝
-        vec3 col = mix(horizon, midSky, smoothstep(0.0, 0.22, h));
-        col = mix(col, zenith, smoothstep(0.2, 0.72, h));
-        // 对岸 CBD 正上方一片柔和暖金光晕
-        float centerGlow = exp(-pow(dir.x * 2.4, 2.0)) * exp(-pow((h - 0.08) * 5.0, 2.0));
-        col += vec3(0.06, 0.036, 0.012) * centerGlow * (1.0 + uGlow * 1.8);
+        // 电影概念片黑金夜空：高空深墨近黑留白，地平低处一线暖金城市光晕（消除楼间紫灰亮剪纸感）
+        vec3 horizon = vec3(0.026, 0.016, 0.012);
+        vec3 midSky = vec3(0.0055, 0.010, 0.026);
+        vec3 zenith = vec3(0.0012, 0.0025, 0.007);
+        vec3 col = mix(horizon, midSky, smoothstep(0.0, 0.15, h));
+        col = mix(col, zenith, smoothstep(0.13, 0.58, h));
+        // 紧贴天际线的暖金大气辉光，向上迅速衰减
+        float centerGlow = exp(-pow(dir.x * 1.9, 2.0)) * exp(-pow((h - 0.035) * 11.0, 2.0));
+        col += vec3(0.075, 0.038, 0.011) * centerGlow * (1.0 + uGlow * 2.0);
         gl_FragColor = vec4(col, 1.0);
       }
     `,

@@ -94,6 +94,7 @@ export function createWorld({ canvas, onLaunchSound, onExplodeSound } = {}) {
 
   let skyFlash = 0;
   const fireworks = createFireworks(scene, {
+    renderer,
     onLaunch: () => onLaunchSound?.(),
     onExplode: (power, delay) => {
       skyFlash = Math.min(1.1, skyFlash + power * 0.32);
@@ -128,8 +129,69 @@ export function createWorld({ canvas, onLaunchSound, onExplodeSound } = {}) {
 
   // 状态控制
   let pulse = 0; // 楼宇/光束脉冲强度（倒数与零点时升高）
-  let autoFireworkTimer = 2.2; // 下一发环境自动烟花倒计时
+  let autoFireworkTimer = 1.4; // 下一发环境自动烟花倒计时
   let ambientFireworksEnabled = true;
+
+  // 自适应画质守护：以真实墙钟帧间隔评估性能，带迟滞回差防抖动
+  // 第 1 档：倒影隔帧复用；第 2 档：进一步降低渲染像素比；外部负载消失后可缓慢回升
+  const baseDpr = maxDpr;
+  const minTier = lowQuality ? 1 : 0;
+  let currentDpr = maxDpr;
+  let qualityTier = minTier;
+  let perfWindowStart = performance.now();
+  let perfFrames = 0;
+  let perfWarmupUntil = performance.now() + 1800;
+  let lowFpsWindows = 0;
+  let highFpsWindows = 0;
+  function applyRenderDpr(dpr) {
+    currentDpr = dpr;
+    renderer.setPixelRatio(dpr);
+    composer.setPixelRatio(dpr);
+    renderer.setSize(window.innerWidth, window.innerHeight, false);
+    composer.setSize(window.innerWidth, window.innerHeight);
+  }
+  function watchPerformance() {
+    const now = performance.now();
+    perfFrames += 1;
+    const elapsed = now - perfWindowStart;
+    if (elapsed < 1600) return;
+    const fps = (perfFrames * 1000) / elapsed;
+    perfFrames = 0;
+    perfWindowStart = now;
+    if (now < perfWarmupUntil || document.hidden) return;
+    if (fps < 52) lowFpsWindows += 1;
+    else lowFpsWindows = Math.max(0, lowFpsWindows - 1);
+
+    if (lowFpsWindows >= 2 && qualityTier === 0) {
+      qualityTier = 1;
+      water.setReflectionInterval(2);
+      lowFpsWindows = 0;
+      highFpsWindows = 0;
+      perfWarmupUntil = now + 2000;
+    } else if (lowFpsWindows >= 2 && qualityTier === 1) {
+      qualityTier = 2;
+      applyRenderDpr(Math.max(lowQuality ? 0.42 : 0.72, currentDpr * 0.8));
+      lowFpsWindows = 0;
+      highFpsWindows = 0;
+      perfWarmupUntil = now + 2000;
+    } else if (fps >= 57 && qualityTier > minTier && now >= perfWarmupUntil) {
+      highFpsWindows += 1;
+      if (highFpsWindows >= 4) {
+        qualityTier -= 1;
+        if (qualityTier === 0) {
+          water.setReflectionInterval(1);
+          applyRenderDpr(baseDpr);
+        } else {
+          applyRenderDpr(baseDpr);
+        }
+        highFpsWindows = 0;
+        lowFpsWindows = 0;
+        perfWarmupUntil = now + 6000;
+      }
+    } else {
+      highFpsWindows = 0;
+    }
+  }
 
   return {
     renderer,
@@ -141,6 +203,7 @@ export function createWorld({ canvas, onLaunchSound, onExplodeSound } = {}) {
     sky,
     city,
     lowQuality,
+    get qualityTier() { return qualityTier; },
 
     update(dt, t, { pulseTarget = 0, allowAmbientFireworks = true } = {}) {
       pulse = THREE.MathUtils.lerp(pulse, pulseTarget, Math.min(1, dt * 3));
@@ -160,25 +223,29 @@ export function createWorld({ canvas, onLaunchSound, onExplodeSound } = {}) {
           const aspect = camera.aspect;
           const spread = aspect < 1 ? 32 : 108;
           // 环境烟花一次小连发 2~3 朵，炸点位于天际线上方的开阔夜空
-          const types = ["peony", "willow", "strobe", "peony", "palm"];
+          const types = ["peony", "willow", "peony", "palm", "goldStrobe"];
           const burstN = 2 + Math.floor(Math.random() * 2);
           for (let b = 0; b < burstN; b++) {
             let x = (Math.random() - 0.5) * spread * 2.2;
             if (fireworks.textProtected && Math.abs(x) < 52) x = (x < 0 ? -1 : 1) * (56 + Math.random() * 24);
-            const y = 76 + Math.random() * 20;
+            const type = types[Math.floor(Math.random() * types.length)];
+            const isWillow = type === "willow";
+            const y = (isWillow ? 90 : 80) + Math.random() * 20;
             const z = -76 - Math.random() * 24;
             fireworks.launch({
-              type: types[Math.floor(Math.random() * types.length)],
+              type: type === "goldStrobe" ? "strobe" : type,
               target: new THREE.Vector3(x, y, z),
-              scale: 0.85 + Math.random() * 0.3,
-              delay: b * 0.42,
+              scale: 0.86 + Math.random() * 0.28,
+              paletteKey: type === "goldStrobe" ? "champagne" : undefined,
+              delay: b * 0.34,
             });
           }
-          autoFireworkTimer = 3.6 + Math.random() * 3.2;
+          autoFireworkTimer = 1.7 + Math.random() * 1.6;
         }
       }
 
       controls.update();
+      watchPerformance();
     },
 
     render() {
@@ -216,14 +283,17 @@ export function createWorld({ canvas, onLaunchSound, onExplodeSound } = {}) {
         for (let i = 0; i < n; i++) {
           let tx = (Math.random() - 0.5) * span * spreadScale;
           if (fireworks.textProtected && Math.abs(tx) < 52) tx = (tx < 0 ? -1 : 1) * (56 + Math.random() * 24);
-          const ty = 76 + Math.random() * 20;
+          const types = ["peony", "willow", "champagnePeony", "peony", "palm", "willow", "heart"];
+          const pick = types[Math.floor(Math.random() * types.length)];
+          const type = grand && i % 4 === 0 ? "willow" : (pick === "champagnePeony" ? "peony" : pick);
+          const ty = (type === "willow" ? 88 : 78) + Math.random() * 20;
           const tz = -76 - Math.random() * 24;
-          const types = ["peony", "willow", "strobe", "peony", "heart"];
           fireworks.launch({
-            type: grand && i % 4 === 0 ? "willow" : types[Math.floor(Math.random() * types.length)],
+            type,
             target: new THREE.Vector3(tx, ty, tz),
-            scale: (grand ? 1.05 : 0.92) + Math.random() * 0.2,
-            delay: i * (grand ? 0.24 : 0.32),
+            paletteKey: pick === "champagnePeony" ? "champagne" : undefined,
+            scale: (grand ? 1.05 : 0.94) + Math.random() * 0.2,
+            delay: i * (grand ? 0.26 : 0.32),
           });
         }
       }

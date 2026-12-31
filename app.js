@@ -76,6 +76,16 @@ function scheduleAt(delaySec, fn) {
 }
 
 let zen = false;
+let autoDemo = false;
+let lastUserInputAt = performance.now();
+let lastPointerPos = null;
+let lastAutoFwAt = 0;
+let lastAutoLanternAt = 0;
+const AUTO_DEMO_IDLE_MS = (() => {
+  const raw = Number(new URLSearchParams(window.location.search).get("demoIdle"));
+  return Number.isFinite(raw) && raw >= 1500 ? raw : 20000;
+})();
+
 function setZen(on) {
   zen = Boolean(on);
   appEl.dataset.zen = String(zen);
@@ -84,12 +94,46 @@ function setZen(on) {
   if (zen && $("gesture-guide")) $("gesture-guide").hidden = true;
 }
 
+// ---------------- 大屏无人值守自动演示（20s 无输入触发，任意操作立即恢复） ----------------
+function stopAutoDemo() {
+  if (!autoDemo) return;
+  autoDemo = false;
+  appEl.dataset.autoDemo = "false";
+  world.controls.autoRotate = false;
+  lastUserInputAt = performance.now();
+}
+function startAutoDemo() {
+  if (autoDemo || phase !== "live" || cd || posterModalOpen || gestures.active || zen) return;
+  autoDemo = true;
+  appEl.dataset.autoDemo = "true";
+  world.controls.autoRotate = true;
+  world.controls.autoRotateSpeed = 0.28;
+  const now = performance.now();
+  lastAutoFwAt = now;
+  lastAutoLanternAt = now;
+  showToast("大屏自动演示中 · 移动鼠标或按键恢复", 2400, true);
+}
+function markUserInput() {
+  lastUserInputAt = performance.now();
+  if (autoDemo) stopAutoDemo();
+}
+window.addEventListener("pointerdown", markUserInput, { passive: true });
+window.addEventListener("keydown", markUserInput, { passive: true });
+window.addEventListener("touchstart", markUserInput, { passive: true });
+window.addEventListener("wheel", markUserInput, { passive: true });
+window.addEventListener("pointermove", (e) => {
+  if (lastPointerPos && Math.hypot(e.clientX - lastPointerPos.x, e.clientY - lastPointerPos.y) < 16) return;
+  lastPointerPos = { x: e.clientX, y: e.clientY };
+  markUserInput();
+}, { passive: true });
+
 // ---------------- 倒数与零点仪式 ----------------
 let cd = null; // { isReal, startedAtPerf, startedSim, lastShownNum, grandPlayed:Set }
 let autoTriggeredTarget = false;
 
 function startCountdown(isReal = false) {
   if (cd) return;
+  stopAutoDemo();
   closePosterModal();
   $("finale").hidden = true;
   $("intro").classList.add("is-leaving");
@@ -161,6 +205,7 @@ function updateCountdownStep(dt) {
 }
 
 function runMidnight(isPreview = true) {
+  stopAutoDemo();
   cd = null;
   phase = "midnight";
   appEl.dataset.phase = "midnight";
@@ -237,6 +282,7 @@ function enterExperience({ withGesture = false } = {}) {
     gestures.start();
   }
 
+  markUserInput();
   // 首次进入礼花小惊喜
   world.launchFireworks({ count: 3, grand: false });
   $("dock-hint").classList.remove("is-faded");
@@ -493,6 +539,18 @@ window.addEventListener("keydown", (e) => {
 // ---------------- 主渲染循环 ----------------
 let lastFrame = performance.now();
 let bootDone = false;
+let bootFallbackTimer = null;
+function finishBoot() {
+  if (bootDone) return;
+  bootDone = true;
+  if (bootFallbackTimer) { clearTimeout(bootFallbackTimer); bootFallbackTimer = null; }
+  const bootEl = $("boot");
+  bootEl.classList.add("is-done");
+  setTimeout(() => { bootEl.hidden = true; }, 280);
+  window.__nyeReady = true;
+}
+// 墙钟兜底：即使首帧 WebGL 编译受低端 GPU 卡顿延后，也保证 2.4s 内纯色遮罩彻底移除
+bootFallbackTimer = setTimeout(finishBoot, 2100);
 
 function frame(nowMs) {
   requestAnimationFrame(frame);
@@ -520,20 +578,24 @@ function frame(nowMs) {
   gestures.update(nowMs);
   updateClock(nowMs);
 
-  if (!bootDone) {
-    bootDone = true;
-    $("boot").classList.add("is-done");
-    setTimeout(() => { $("boot").hidden = true; }, 800);
-    window.__nyeReady = true;
-  }
+  if (!bootDone) finishBoot();
 }
 requestAnimationFrame(frame);
 
 // 倒数数字与真实零点触发由墙钟定时器驱动：即使低性能设备 GPU 帧耗时较长，10 秒仪式仍准点完成。
+// 同一墙钟定时器同时负责大屏无人值守自动演示的进入与节奏编排。
 setInterval(() => {
   if (document.hidden) return;
   if (cd) updateCountdownStep(0);
   updateClock(performance.now());
+  if (phase === "live" && !cd && !posterModalOpen && !gestures.active && !zen) {
+    if (!autoDemo && performance.now() - lastUserInputAt >= AUTO_DEMO_IDLE_MS) startAutoDemo();
+    if (autoDemo) {
+      const now = performance.now();
+      if (now - lastAutoLanternAt >= 2600) { lastAutoLanternAt = now; world.releaseLantern(); }
+      if (now - lastAutoFwAt >= 5200) { lastAutoFwAt = now; world.launchFireworks({ count: 3, grand: false }); }
+    }
+  }
 }, 100);
 
 // ---------------- PWA Service Worker ----------------
@@ -550,6 +612,7 @@ window.__nye = {
     return {
       phase,
       zen,
+      autoDemo,
       targetYear,
       soundEnabled,
       gestureActive: gestures.active,
