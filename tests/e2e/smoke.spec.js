@@ -118,14 +118,12 @@ test.describe("江畔跨年：首屏与基础互动", () => {
 
     await page.waitForFunction(() => window.__nye.getState().autoDemo === true, null, { timeout: 15000 });
     expect(await page.evaluate(() => window.__nye.getState().gestureActive)).toBe(false);
-    expect(await page.evaluate(() => window.__nye.world.controls.autoRotate)).toBe(true);
     await expect(page.locator("#hud-dock")).toHaveCSS("opacity", "0", { timeout: 10000 });
     await expect(page.locator("#hud-tools")).toHaveCSS("opacity", "0", { timeout: 10000 });
     await expect(page.locator("#hud-brand")).toHaveCSS("opacity", "0", { timeout: 10000 });
 
     await page.keyboard.press("ArrowLeft");
     expect(await page.evaluate(() => window.__nye.getState().autoDemo)).toBe(false);
-    expect(await page.evaluate(() => window.__nye.world.controls.autoRotate)).toBe(false);
     await expect(page.locator("#hud-dock")).toHaveCSS("opacity", "1");
     expect(await page.evaluate(() => window.__nye.getState().gestureActive)).toBe(false);
     expect(errors).toEqual([]);

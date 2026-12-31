@@ -1,7 +1,7 @@
 "use strict";
 // ============================================================
 // server.js — 零依赖静态服务器（生产化版本）
-// 只用 Node 内置模块：静态文件 + /api/photos + 预压缩内存缓存 + ETag/304。
+// 只用 Node 内置模块：纯静态文件服务 + 预压缩内存缓存 + ETag/304。
 // 启动：node server.js   （可用 PORT / HOST 环境变量覆盖监听地址）
 // ============================================================
 const http = require("http");
@@ -48,8 +48,6 @@ const TEXT_EXT = new Set([".html", ".htm", ".css", ".js", ".mjs", ".json", ".map
 const GZIP_ONLY_EXT = new Set([".wasm", ".task"]);
 const SMALL_FILE = 2 * 1024 * 1024; // 2MB：gzip 级别与是否缓存原始缓冲的分界
 const BR_Q11_MAX = 512 * 1024; // 512KB 以下才用 brotli quality 11（1MB+ 文件 q11 要 2s+，会卡住首次请求）
-// 仓库自带的图片不是「回忆」，不能被当成照片挂上树
-const SKIP_FILES = new Set(["preview.png"]);
 
 // 所有响应统一附带的基础安全头
 const SECURITY_HEADERS = {
@@ -60,62 +58,14 @@ const SECURITY_HEADERS = {
 // 压缩结果内存缓存：绝对路径 -> { mtimeMs, size, etag, raw, gz, br, gzType, brType }
 const cache = new Map();
 
-/** 扫描根目录里的图片，作为「自动上树」的照片列表（结构与去重逻辑保持不变） */
-function scanRootPhotos() {
-  const out = [];
-  try {
-    let names = [];
-    try { names = fs.readdirSync(ROOT); } catch (e) { console.error("扫描目录失败", e && e.message ? e.message : e); return out; }
-    for (const name of names) {
-      const ext = path.extname(name).toLowerCase();
-      if (!IMAGE_EXT.has(ext)) continue;
-      // 跳过 _ 或 . 开头的临时截图 / 隐藏文件，避免开发测试截图被当成回忆挂上树
-      if (name.startsWith("_") || name.startsWith(".")) continue;
-      if (SKIP_FILES.has(name.toLowerCase())) continue;
-      const abs = path.join(ROOT, name);
-      try {
-        const st = fs.statSync(abs);
-        if (!st.isFile()) continue;
-        // 只回传原始文件名，标题（相框上的那行字）统一由前端 deriveCaption() 推导。
-        out.push({
-          file: name.replace(/\.[^.]+$/, ""),
-          url: "/" + encodeURIComponent(name), // 中文文件名安全编码
-          mtime: st.mtimeMs,
-        });
-      } catch (e) { /* 跳过无法读取的文件 */ }
-    }
-    // 按修改时间排序，先放的图在前面，顺序稳定
-    out.sort((a, b) => a.mtime - b.mtime);
-
-    // 再合并仓库自带的 photos/photos.json（可选静态清单；公开仓库默认为空以保护隐私）：
-    // 根目录里已有同名照片就跳过，避免同一张图在本地被挂两次。
-    // 清单读取失败时忽略即可，目录扫描结果仍然有效。
-    try {
-      const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "photos", "photos.json"), "utf8"));
-      const have = new Set(out.map((p) => p.file));
-      for (const item of (manifest && Array.isArray(manifest.photos) ? manifest.photos : [])) {
-        if (!item || !item.url) continue;
-        const file = item.file || String(item.url).replace(/\.[^.]+$/, "");
-        if (have.has(file) || (item.orig && have.has(String(item.orig).replace(/\.[^.]+$/, "")))) continue;
-        have.add(file);
-        out.push({ file, url: "/" + String(item.url).replace(/^\.?\//, ""), mtime: 0 });
-      }
-    } catch (e) { /* 没有清单就只用根目录照片 */ }
-  } catch (e) {
-    console.error("生成照片列表失败", e && e.message ? e.message : e);
-  }
-  return out;
-}
-
 function cacheControlFor(fp, ext) {
   const rel = path.relative(ROOT, fp).split(path.sep).join("/");
   // Service Worker 脚本必须每次校验更新，否则用户会长期卡在旧缓存策略上
   if (rel === "sw.js") return "no-cache";
   if (ext === ".html" || ext === ".htm") return "no-cache";
-  // 清单 / 礼物配置 / 任意 JSON 静态文件：改了刷新即生效（photos/ 图片仍走 7 天缓存）
+  // JSON 与 Web App Manifest：改了刷新即生效
   if (ext === ".json" || ext === ".webmanifest") return "no-cache";
   if (rel.startsWith("icons/")) return "public, max-age=2592000";
-  if (rel.startsWith("photos/")) return "public, max-age=604800";
   if (rel.startsWith("fonts/") || rel.startsWith("vendor/") || rel.startsWith("assets/")) return "public, max-age=2592000";
   if (IMAGE_EXT.has(ext)) return "public, max-age=604800";
   if (ext === ".wasm" || ext === ".task" || ext === ".woff2" || ext === ".woff" || ext === ".ttf" || ext === ".otf") {
@@ -276,18 +226,6 @@ function handleRequest(req, res) {
   urlPath = urlPath.replace(/\\/g, "/");
   if (urlPath === "/") urlPath = "/index.html";
 
-  // API：列出根目录图片（no-store，不缓存）
-  if (urlPath === "/api/photos") {
-    const body = Buffer.from(JSON.stringify({ photos: scanRootPhotos() }), "utf8");
-    res.writeHead(200, Object.assign({
-      "Content-Type": "application/json; charset=utf-8",
-      "Content-Length": String(body.length),
-      "Cache-Control": "no-store",
-    }, SECURITY_HEADERS));
-    if (head) res.end(); else res.end(body);
-    return;
-  }
-
   // 静态文件：限制在根目录内，防止路径穿越与隐藏文件访问
   const fp = path.resolve(ROOT, "." + urlPath);
   if (fp !== ROOT && !fp.startsWith(ROOT_PREFIX)) {
@@ -411,6 +349,4 @@ server.listen(PORT, HOST, () => {
   const port = addr && typeof addr === "object" ? addr.port : PORT;
   const shownHost = (HOST === "0.0.0.0" || HOST === "::") ? "127.0.0.1" : HOST;
   console.log(`✅ Server running at http://${shownHost}:${port} (listening on ${HOST}:${port})`);
-  const n = scanRootPhotos().length;
-  console.log(`🖼️  根目录检测到 ${n} 张图片，将自动挂到树上`);
 });

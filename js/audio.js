@@ -296,9 +296,17 @@ export function createAudio() {
 
     /** 零点礼成和弦钟声 */
     fanfare() {
-      this.bell(261.63, 1.0);
-      setTimeout(() => this.bell(196.0, 0.9), 450);
-      setTimeout(() => this.bell(329.63, 0.85), 900);
+      // 上行大调琶音（G4 → B4 → D5 → G5）+ 主音持续钟鸣和弦，营造庆典辉煌上行推进感
+      this.bell(98.0, 1.0);    // G2 低音钟底盘
+      this.bell(392.0, 0.95);  // G4
+      setTimeout(() => this.bell(493.88, 0.92), 180);  // B4
+      setTimeout(() => this.bell(587.33, 0.92), 360);  // D5
+      setTimeout(() => {
+        this.bell(783.99, 1.0);  // G5 主和弦顶音
+        this.bell(587.33, 0.72);
+        this.bell(493.88, 0.68);
+      }, 560);
+      setTimeout(() => { this.bell(392.0, 0.8); this.bell(783.99, 0.65); }, 1080);
     },
   };
 }

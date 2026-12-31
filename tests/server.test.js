@@ -10,7 +10,7 @@ const HOST = "127.0.0.1";
 // PWA 产物由并行任务生成；offline.html 缺失时跳过对应断言而不是让整套失败
 const HAS_OFFLINE = fs.existsSync(path.join(repoRoot, "offline.html"));
 
-describe("server.js 静态服务与 API", () => {
+describe("server.js 纯静态服务", () => {
   let srv;
 
   beforeAll(async () => {
@@ -78,38 +78,9 @@ describe("server.js 静态服务与 API", () => {
     expect(body.length).toBeGreaterThan(1000);
   });
 
-  it("GET /api/photos 返回 JSON 照片清单（允许公开仓库为空，每项含 file 与地址字段，且跳过 _/. 前缀）", async () => {
-    const res = await rawRequest({
-      port: PORT,
-      path: "/api/photos",
-      headers: { "Accept-Encoding": "identity" },
-    });
-    expect(res.status).toBe(200);
-    expect(String(res.headers["content-type"] || "")).toContain("application/json");
-
-    const data = JSON.parse(res.body.toString("utf8"));
-    const list = Array.isArray(data) ? data : data.photos;
-    expect(Array.isArray(list), "/api/photos 应返回数组或 { photos: [] }").toBe(true);
-
-    for (const item of list) {
-      expect(item && typeof item).toBe("object");
-      expect(typeof item.file, `每项应有 file 字段: ${JSON.stringify(item)}`).toBe("string");
-      expect(item.file.length).toBeGreaterThan(0);
-      expect(item.file.startsWith("_") || item.file.startsWith(".")).toBe(false);
-      const src = item.src || item.url;
-      expect(typeof src, `每项应有 src（或 url）字段: ${JSON.stringify(item)}`).toBe("string");
-      expect(src.length).toBeGreaterThan(0);
-    }
-
-    // 有照片时（例如本地根目录放了私人图片）第一张照片应能真正取到
-    if (list.length > 0) {
-      const first = list[0];
-      const src = String(first.src || first.url);
-      const p = src.startsWith("/") ? src : "/" + src.replace(/^\.\//, "");
-      const imgPath = /%[0-9A-Fa-f]{2}/.test(p) ? p : encodeURI(p);
-      const img = await rawRequest({ port: PORT, path: imgPath });
-      expect(img.status, `照片 ${p} 应可访问`).toBe(200);
-    }
+  it("/api/photos 等圣诞树旧接口已移除，返回 404", async () => {
+    const res = await rawRequest({ port: PORT, path: "/api/photos" });
+    expect(res.status).toBe(404);
   });
 
   it("拒绝路径穿越与空字节路径，且服务不崩溃", async () => {

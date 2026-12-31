@@ -15,20 +15,30 @@ const appEl = $("app");
 function getNextNewYear(now = new Date()) {
   const y = now.getFullYear();
   const jan1ThisYear = new Date(y, 0, 1, 0, 0, 0, 0);
-  return now.getTime() < jan1ThisYear.getTime() + 3600_000 ? jan1ThisYear : new Date(y + 1, 0, 1, 0, 0, 0, 0);
+  // 元旦当天全天（24 小时内）都保持「刚跨完这个新年」的庆祝目标，不跳成 2028
+  return now.getTime() < jan1ThisYear.getTime() + 86400_000 ? jan1ThisYear : new Date(y + 1, 0, 1, 0, 0, 0, 0);
 }
 
 const params = new URLSearchParams(location.search);
-let targetDate = getNextNewYear(new Date());
+const naturalTarget = getNextNewYear(new Date());
+const naturalYear = naturalTarget.getFullYear();
+let targetDate = naturalTarget;
 const offsetParam = params.get("targetOffset");
+// targetOffset 仅用于「演示/测试零点时刻」，新年份始终取真实的下一元旦年份，避免测出「2026 · 新年快乐」双轨穿帮
+const targetYear = naturalYear;
 if (offsetParam != null && Number.isFinite(Number(offsetParam))) {
   targetDate = new Date(Date.now() + Number(offsetParam));
 }
 let targetMs = targetDate.getTime();
-let targetYear = targetDate.getFullYear();
 
-document.querySelectorAll(".js-year").forEach((el) => { el.textContent = String(targetYear); });
+function syncYearLabels() {
+  document.querySelectorAll(".js-year").forEach((el) => { el.textContent = String(targetYear); });
+  $("intro-eyebrow-text").textContent = `${targetYear - 1} → ${targetYear}`;
+  document.title = `江畔 ${targetYear} · 跨年烟花盛典`;
+}
+syncYearLabels();
 $("intro-cd-label").textContent = `距 ${targetYear} 年 1 月 1 日零点`;
+
 
 // ---------------- 音效 ----------------
 const audio = createAudio();
@@ -52,6 +62,7 @@ const world = createWorld({
   onLaunchSound: () => { if (soundEnabled) audio.launch(); },
   onExplodeSound: (power, delay) => { if (soundEnabled) audio.explode(power, delay); },
 });
+world.city.setYearText(String(targetYear));
 
 // ---------------- 轻提示（节流，不刷屏） ----------------
 let toastTimer = null;
@@ -103,15 +114,11 @@ function stopAutoDemo() {
   lastUserInputAt = performance.now();
 }
 function startAutoDemo() {
-  if (autoDemo || phase !== "live" || cd || posterModalOpen || gestures.active || zen) return;
+  if (autoDemo || (phase !== "live" && phase !== "intro") || cd || posterModalOpen || gestures.active || zen) return;
   autoDemo = true;
   appEl.dataset.autoDemo = "true";
-  world.controls.autoRotate = true;
-  world.controls.autoRotateSpeed = 0.28;
-  const now = performance.now();
-  lastAutoFwAt = now;
-  lastAutoLanternAt = now;
-  showToast("大屏自动演示中 · 移动鼠标或按键恢复", 2400, true);
+  lastAutoFwAt = performance.now();
+  lastAutoLanternAt = performance.now();
 }
 function markUserInput() {
   lastUserInputAt = performance.now();
@@ -128,6 +135,9 @@ window.addEventListener("pointermove", (e) => {
 }, { passive: true });
 
 // ---------------- 倒数与零点仪式 ----------------
+function cameraAspectX() { return window.innerWidth < window.innerHeight ? 14 : 68; }
+function cameraAspectY() { return window.innerWidth < window.innerHeight ? 150 : 132; }
+
 let cd = null; // { isReal, startedAtPerf, startedSim, lastShownNum, grandPlayed:Set }
 let autoTriggeredTarget = false;
 
@@ -156,9 +166,13 @@ function startCountdown(isReal = false) {
   $("cd-eyebrow").innerHTML = `COUNTDOWN TO <span>${targetYear}</span>`;
   $("cd-sub").textContent = isReal ? "新岁将至 · 共迎零点" : "愿新岁 · 万事胜意";
   renderCountdownNumber(10);
+  cd.lastShownNum = 10;
   world.setBuildingLed("countdown", 10, 1, String(targetYear));
-  world.setDroneRing();
-  audio.bell(220, 0.8);
+  // 无人机编队拼出天空倒数数字（放在高空干净空域，与主楼 LED 联动）
+  world.setDroneText("10", { x: cameraAspectX(), y: cameraAspectY(), z: -124 });
+  if (soundEnabled || audio.setEnabled) {
+    audio.bell(196, 0.8);
+  }
 }
 
 function renderCountdownNumber(n) {
@@ -195,10 +209,11 @@ function updateCountdownStep(dt) {
     cd.lastShownNum = n;
     renderCountdownNumber(n);
     audio.tick(n);
-    // 后段倒数烟花逐渐升温
-    if (n <= 5 && !cd.grandPlayed.has(n)) {
+    world.setDroneText(String(n), { x: cameraAspectX(), y: cameraAspectY(), z: -124 });
+    // 后段烟花：倒数前 5 秒只两侧低位小礼花预热（不糊天空和主塔 LED）
+    if (n <= 5 && n >= 2 && !cd.grandPlayed.has(n)) {
       cd.grandPlayed.add(n);
-      world.launchFireworks({ count: n <= 3 ? 4 : 2, grand: n <= 3 });
+      world.launchFireworks({ count: 1, grand: false });
     }
   }
   world.setBuildingLed("countdown", n, secProgress);
@@ -216,33 +231,31 @@ function runMidnight(isPreview = true) {
   $("finale").hidden = false;
   $("intro").hidden = true;
 
-  // 主楼 LED 切换新年主题，无人机化作天幕光环环绕年份烟花（celebrateTextFirework 内置） 
   world.setBuildingLed("newyear", null, 0, String(targetYear));
 
-  // 招牌「2027」年份文字烟花 + 千灯齐放 + 两侧陪衬烟花（文字周围自动留出净空区）
-  world.celebrateTextFirework(1.12, String(targetYear));
-  world.launchFireworks({ count: 4, grand: true });
-  for (let i = 0; i < 4; i++) {
-    scheduleAt(i * 0.28, () => {
-      world.releaseLantern({ x: (i - 1.5) * 13 + (Math.random() - 0.5) * 6, z: -22 + Math.random() * 16 });
+  // 招牌年份文字烟花（专属高层净空区），四周陪衬烟花分层错时绽放，绝不第一时间盖顶糊字
+  world.celebrateTextFirework(1.08, String(targetYear));
+  world.launchFireworks({ count: 2, grand: false });
+
+  for (let i = 0; i < 5; i++) {
+    scheduleAt(i * 0.32, () => {
+      if (phase === "midnight") world.releaseLantern({ x: (i - 2) * 14 + (Math.random() - 0.5) * 6, z: -20 + Math.random() * 22 });
     });
   }
   audio.fanfare();
 
-  // 后续烟花波次时间线（持续约 16 秒，疏密有度，让 2027 字迹清晰悬停）
   const waves = [
-    { at: 2.8, lanterns: 3, fw: { count: 4, grand: false } },
-    { at: 5.4, lanterns: 3, fw: { count: 4, grand: false } },
-    { at: 8.4, lanterns: 4, fw: { count: 6, grand: true } },
-    { at: 11.8, lanterns: 3, fw: { count: 5, grand: false } },
-    { at: 15.5, lanterns: 4, fw: { count: 6, grand: true } },
+    { at: 3.6, lanterns: 3, fw: { count: 3, grand: false } },
+    { at: 6.8, lanterns: 4, fw: { count: 4, grand: true } },
+    { at: 10.2, lanterns: 4, fw: { count: 5, grand: true } },
+    { at: 14.2, lanterns: 5, fw: { count: 6, grand: true } },
   ];
   for (const w of waves) {
     scheduleAt(w.at, () => {
       if (phase !== "midnight") return;
       world.launchFireworks(w.fw);
       for (let k = 0; k < w.lanterns; k++) {
-        scheduleAt(k * 0.18, () => {
+        scheduleAt(k * 0.22, () => {
           if (phase === "midnight" || phase === "live") world.releaseLantern();
         });
       }
@@ -277,6 +290,7 @@ function enterExperience({ withGesture = false } = {}) {
   $("hud-tools").hidden = false;
   $("hud-dock").hidden = false;
   setZen(false);
+  world.enterExperience();
 
   if (withGesture && !gestures.active && !gestures.starting) {
     gestures.start();
@@ -402,8 +416,12 @@ async function savePoster() {
 
 // ---------------- 实时时钟与真实零点触发 ----------------
 let lastClockMs = 0;
-function updateClock(nowMs) {
-  if (nowMs - lastClockMs < 200) return;
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) updateClock(performance.now(), true);
+});
+
+function updateClock(nowMs, force = false) {
+  if (!force && nowMs - lastClockMs < 200) return;
   lastClockMs = nowMs;
   const remain = targetMs - Date.now();
   const fmt = (n) => String(n).padStart(2, "0");
@@ -421,8 +439,8 @@ function updateClock(nowMs) {
       ? `距零点 ${d}天 ${fmt(h)}:${fmt(m)}:${fmt(s)}`
       : `距零点 ${fmt(h)}:${fmt(m)}:${fmt(s)}`;
 
-    // 最后 10 秒自动进入全屏倒数（只需在观赏态且未手动打断）
-    if (remain <= 10000 && !cd && phase === "live" && !autoTriggeredTarget) {
+    // 最后 10 秒自动进入全屏倒数：无论用户在首屏 intro 还是场景 live 都触发（除非已在倒数或零点祝福中）
+    if (remain <= 10000 && !cd && (phase === "intro" || phase === "live") && !autoTriggeredTarget) {
       autoTriggeredTarget = true;
       startCountdown(true);
     }
@@ -433,11 +451,17 @@ function updateClock(nowMs) {
     $("ic-s").textContent = "00";
     $("hud-timer").textContent = `${targetYear} · 新年快乐`;
     $("intro-cd-label").textContent = `${targetYear} 新岁已至 · 新年快乐`;
+    // 已过零点且尚未庆祝（如停在首屏跨过零点、或切后台跨过零点后切回）→ 自动补上跨年仪式（60 秒窗口内）
+    if (!autoTriggeredTarget && !cd && (phase === "intro" || phase === "live") && remain > -60_000) {
+      autoTriggeredTarget = true;
+      runMidnight(false);
+    }
   }
 }
 
 // ---------------- 画布点击：轻点夜空放烟花，轻点江面放河灯 ----------------
 let downPt = null;
+let worldPresetIdx = 0;
 const canvas = $("scene-canvas");
 canvas.addEventListener("pointerdown", (e) => {
   downPt = { x: e.clientX, y: e.clientY, t: performance.now() };
@@ -454,13 +478,13 @@ canvas.addEventListener("pointerup", (e) => {
     return;
   }
   const ny = e.clientY / window.innerHeight;
-  if (ny < 0.58) {
+  if (ny < 0.64) {
     actionFireworks({ x: e.clientX, y: e.clientY });
   } else {
-    // 江面：映射屏幕横向到江面位置，让灯从对应水面升起
-    const x = ((e.clientX / window.innerWidth) - 0.5) * 76;
-    const z = 12 + ((ny - 0.58) / 0.42) * 24;
-    actionReleaseLantern({ x, z });
+    // 江面：通过 3D 射线与水面求交，点哪片水面灯就从哪片水面升起（不再固定同一横排）
+    world.releaseLanternAtScreen({ x: e.clientX, y: e.clientY });
+    if (soundEnabled) audio.wish();
+    showToast("一盏心愿灯已升起，愿新岁如愿 ✦", 2200);
   }
 });
 
@@ -489,7 +513,11 @@ $("btn-fullscreen").addEventListener("click", async () => {
 
 $("btn-release").addEventListener("click", () => actionReleaseLantern());
 $("btn-firework").addEventListener("click", () => actionFireworks());
-$("btn-countdown").addEventListener("click", () => startCountdown(false));
+$("btn-countdown").addEventListener("click", () => { setSound(true); startCountdown(false); });
+$("btn-camera").addEventListener("click", () => {
+  const name = world.setCameraPreset((worldPresetIdx = (worldPresetIdx + 1) % 3));
+  showToast(`观景机位 · ${name}`, 2000);
+});
 
 $("btn-gesture-min").addEventListener("click", () => {
   $("gesture-panel").hidden = true;
@@ -526,13 +554,14 @@ window.addEventListener("keydown", (e) => {
   if (phase === "intro") {
     if (k === "Enter" || k === " ") {
       e.preventDefault();
+      setSound(true);
       enterExperience();
     }
     return;
   }
   if (k === " " || k === "Spacebar") { e.preventDefault(); if (!cd) actionFireworks(); }
   else if (k === "l" || k === "L") { if (!cd) actionReleaseLantern(); }
-  else if (k === "c" || k === "C") { if (phase === "live") startCountdown(false); }
+  else if (k === "c" || k === "C") { if (phase === "live") { setSound(true); startCountdown(false); } }
   else if (k === "h" || k === "H") { setZen(!zen); }
 });
 
@@ -631,6 +660,8 @@ window.__nye = {
     leaveFinale: () => leaveFinaleToLive(),
     savePoster: () => savePoster(),
     setTargetOffset: (ms) => { targetMs = Date.now() + Number(ms); targetDate = new Date(targetMs); autoTriggeredTarget = false; },
+    setCameraPreset: (i) => { worldPresetIdx = i; return world.setCameraPreset(i); },
   },
   world,
+  get targetMs() { return targetMs; },
 };

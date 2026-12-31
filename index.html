@@ -69,8 +69,8 @@
   <!-- ============ 首屏：电影海报式开场 ============ -->
   <section id="intro" class="intro" aria-labelledby="intro-title">
     <div class="intro__inner">
-      <p class="intro__eyebrow"><span></span>2026 → 2027 · RIVERSIDE NEW YEAR'S EVE<span></span></p>
-      <h1 id="intro-title" class="intro__year">2027</h1>
+      <p class="intro__eyebrow"><span></span><b id="intro-eyebrow-text">2026 → 2027</b> · RIVERSIDE NEW YEAR'S EVE<span></span></p>
+      <h1 id="intro-title" class="intro__year js-year">2027</h1>
       <div class="intro__rule" aria-hidden="true"><i></i></div>
       <p class="intro__title">共赴江畔跨年</p>
       <p class="intro__lead">把旧年的心事留给江水，让新年的灯与烟花照亮新岁。</p>
@@ -120,6 +120,9 @@
     </button>
     <button id="btn-zen" class="icon-btn" type="button" aria-label="纯净观赏模式" title="纯净观赏 (H)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
+    <button id="btn-camera" class="icon-btn" type="button" aria-label="切换观景机位" title="切换观景机位（滨水全景 / 主塔仰拍 / 高空灯海）">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3.4"/></svg>
     </button>
     <button id="btn-fullscreen" class="icon-btn" type="button" aria-label="切换全屏" title="全屏">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M8 21H3v-5m13 5h5v-5"/></svg>

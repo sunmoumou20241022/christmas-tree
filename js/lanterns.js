@@ -9,7 +9,7 @@ import * as THREE from "three";
  */
 
 const AMBIENT_COUNT = 112;
-const HERO_POOL = 12;
+const HERO_POOL = 24;
 const TRAIL_MAX = 900;
 
 const lanternVertex = /* glsl */ `
@@ -79,12 +79,15 @@ const lanternFragment = /* glsl */ `
     float pleat = sin(vUv.x * 6.283185 * 22.0 + seed * 6.0) * 0.5 + 0.5; // 纵向折痕（22 折）
     float paperTex = 0.9 + paperCloud * 0.13 + paperFine * 0.07 + pleat * 0.035;
 
-    // 竹篾骨架：极细暗纹而非粗黑南瓜条纹
-    float midRing = exp(-pow((vUv.y - 0.34) / 0.0045, 2.0)) + exp(-pow((vUv.y - 0.68) / 0.004, 2.0)) * 0.7;
-    float bambooRibs = pow(abs(cos(vUv.x * 6.283185 * 4.0)), 72.0); // 8 道细竹骨
-    float bottomRim = smoothstep(0.024, 0.006, vUv.y);
-    float topRim = smoothstep(0.972, 0.996, vUv.y);
-    float crossX = exp(-pow((fract(vUv.x * 2.0) - 0.5) / 0.011, 2.0)) * smoothstep(0.11, 0.02, vUv.y);
+    // 竹篾骨架：线宽随屏幕像素导数钳制（至少可分辨宽度），避免远景亚像素消失
+    float fwY = max(fwidth(vUv.y), 0.0015);
+    float ringW = max(0.006, fwY * 1.1);
+    float midRing = exp(-pow((vUv.y - 0.34) / ringW, 2.0)) + exp(-pow((vUv.y - 0.68) / (ringW * 0.85), 2.0)) * 0.7;
+    float ribW = max(0.005, fwidth(vUv.x) * 1.2);
+    float bambooRibs = exp(-pow((abs(fract(vUv.x * 10.0) - 0.5) - 0.5) / max(ribW * 6.2831, 0.02), 2.0));
+    float bottomRim = smoothstep(0.045, 0.012, vUv.y);
+    float topRim = smoothstep(0.96, 0.995, vUv.y);
+    float crossX = exp(-pow((fract(vUv.x * 2.0) - 0.5) / max(0.014, fwidth(vUv.x) * 1.4), 2.0)) * smoothstep(0.11, 0.02, vUv.y);
 
     // 柿子橘红 → 暖金橙 → 深橘红顶盖的经典天灯色彩过渡
     vec3 cBottom = vec3(1.25, 0.62, 0.18);
@@ -99,12 +102,15 @@ const lanternFragment = /* glsl */ `
     float brightness = lightFalloff * flicker * intensity;
 
     vec3 col = paperColor * brightness * paperTex;
-    float hotCore = exp(-dFire * dFire * 30.0);
-    col += vec3(1.5, 0.95, 0.36) * hotCore * 0.65 * intensity;
+    float hotCore = exp(-dFire * dFire * 36.0);
+    col += vec3(1.3, 0.72, 0.24) * hotCore * 0.42 * intensity;
 
-    col *= 1.0 - midRing * 0.15 - bambooRibs * 0.085 - crossX * 0.16;
-    col = mix(col, vec3(0.22, 0.08, 0.025), bottomRim * 0.72);
-    col *= 1.0 - topRim * 0.3;
+    col *= 1.0 - midRing * 0.42 - bambooRibs * 0.24 - crossX * 0.28;
+    col = mix(col, vec3(0.2, 0.07, 0.02), bottomRim * 0.8);
+    col *= 1.0 - topRim * 0.32;
+    // 软饱和：纸面最高亮度温和封顶（保持柿橘红纸灯质感，不烧成白炽灯泡）
+    col = col / (1.0 + col * 0.28);
+    col = min(col, vec3(1.85, 0.98, 0.34));
 
     gl_FragColor = vec4(col, 1.0);
   }
@@ -126,6 +132,7 @@ export function createLanterns(scene) {
     new THREE.Vector2(0.0, 0.73),
   ];
   const geo = new THREE.LatheGeometry(profile, 36);
+  geo.scale(0.9, 1.18, 0.9);
 
   const lampAttr = new THREE.InstancedBufferAttribute(new Float32Array(AMBIENT_COUNT * 2), 2);
   lampAttr.setUsage(THREE.DynamicDrawUsage);
@@ -429,15 +436,22 @@ export function createLanterns(scene) {
      * origin 可选 { x, z }（世界坐标江面位置）；默认在镜头前江心偏近处。
      */
     release({ x, z } = {}) {
-      const H = heroes[heroCursor];
-      heroCursor = (heroCursor + 1) % HERO_POOL;
+      // 优先挑选空闲槽位，避免连点覆盖正在升空的灯（只有满池时才复用最老的一盏）
+      let slot = -1;
+      for (let k = 0; k < HERO_POOL; k++) {
+        const idx = (heroCursor + k) % HERO_POOL;
+        if (!heroes[idx].active) { slot = idx; break; }
+      }
+      if (slot < 0) slot = heroCursor;
+      heroCursor = (slot + 1) % HERO_POOL;
+      const H = heroes[slot];
       H.active = true;
       H.age = 0;
       H.seed = Math.random();
       H.startPos.set(
-        x != null ? THREE.MathUtils.clamp(x, -52, 52) : rand(-20, 20),
+        x != null ? THREE.MathUtils.clamp(x, -95, 110) : rand(-26, 26),
         0.9,
-        z != null ? THREE.MathUtils.clamp(z, -70, 12) : rand(-24, 2)
+        z != null ? THREE.MathUtils.clamp(z, -108, 72) : rand(-36, 8)
       );
       H.pos.copy(H.startPos);
       H.targetScale = rand(1.85, 2.4);

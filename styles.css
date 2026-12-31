@@ -80,12 +80,14 @@ button:focus-visible, a:focus-visible {
   height: 100%;
   display: block;
   touch-action: none;
-  transition: filter 1.6s cubic-bezier(0.22, 1, 0.36, 1), transform 1.6s cubic-bezier(0.22, 1, 0.36, 1);
 }
-/* 首屏浅景深散景：灯光化作金色光斑，进入后平滑对焦清晰 */
+/* 首屏浅景深散景已由 3D 管线内光斑散景 pass 实现（带高光圆盘扩散），不再用 CSS 把整张画布糊成软泥；
+   进入时仅做轻微亮度与饱和度平滑过渡 */
 .app[data-phase="intro"] #scene-canvas {
-  filter: blur(5px) brightness(0.78) saturate(1.18);
-  transform: scale(1.045);
+  filter: brightness(0.84) saturate(1.08);
+}
+.app #scene-canvas {
+  transition: filter 1.8s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .vignette {
@@ -219,8 +221,8 @@ button:focus-visible, a:focus-visible {
   position: absolute;
   left: 50%;
   top: -4px;
-  width: 9px;
-  height: 9px;
+  width: 6px;
+  height: 6px;
   margin-left: -4.5px;
   transform: rotate(45deg);
   background: var(--gold);
@@ -231,7 +233,7 @@ button:focus-visible, a:focus-visible {
   margin: 0;
   font-size: clamp(24px, 4vw, 34px);
   font-weight: 300;
-  letter-spacing: 0.34em;
+  letter-spacing: 0.24em;
   padding-left: 0.34em;
   color: var(--ink);
   text-shadow: 0 2px 24px rgba(0, 0, 0, 0.5);
@@ -566,48 +568,58 @@ button:focus-visible, a:focus-visible {
   background: var(--gold-bright);
 }
 
-/* ---------------- 10 秒倒数 ---------------- */
+/* ---------------- 10 秒倒数（紧凑型顶部倒计时器，不遮挡主楼 LED 巨字与天空无人机数字） ---------------- */
 .countdown-layer {
   position: absolute;
   left: 50%;
-  top: 31%;
-  transform: translate(-50%, -50%);
+  top: max(26px, 4.2vh);
+  transform: translateX(-50%);
   z-index: 18;
   text-align: center;
   pointer-events: none;
-  width: min(90vw, 760px);
-  padding: 42px 20px 46px;
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(3, 8, 20, 0.74) 0%, rgba(3, 8, 20, 0.42) 48%, rgba(3, 8, 20, 0) 74%);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 8px 24px;
+  border-radius: 999px;
+  background: rgba(4, 10, 24, 0.52);
+  border: 1px solid rgba(232, 196, 118, 0.22);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 .countdown-layer__eyebrow {
-  margin: 0 0 4px;
-  font-size: 13px;
-  letter-spacing: 0.34em;
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.22em;
   color: var(--gold-bright);
-  text-shadow: 0 0 20px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 0 14px rgba(0, 0, 0, 0.9);
 }
 .countdown-layer__num {
   font-family: var(--serif-num);
-  font-weight: 400;
-  font-size: clamp(100px, 14vw, 172px);
+  font-weight: 600;
+  font-size: 46px;
   line-height: 1;
-  color: #ffecc2;
-  text-shadow: 0 0 32px rgba(255, 196, 92, 0.48), 0 0 90px rgba(255, 170, 60, 0.28), 0 4px 28px rgba(0, 0, 0, 0.85);
+  min-width: 46px;
+  color: #ffe9b8;
+  text-shadow: 0 0 24px rgba(255, 196, 92, 0.45);
   font-variant-numeric: tabular-nums;
 }
 .countdown-layer__num.pulse { animation: cdPop 0.95s cubic-bezier(0.16, 1, 0.3, 1); }
 @keyframes cdPop {
-  0% { transform: scale(1.34); opacity: 0; filter: blur(10px); }
-  22% { opacity: 1; filter: blur(0); }
+  0% { transform: scale(1.28); opacity: 0.35; }
+  24% { opacity: 1; }
   100% { transform: scale(1); opacity: 1; }
 }
 .countdown-layer__sub {
-  margin: 8px 0 0;
-  font-size: 15px;
-  letter-spacing: 0.32em;
-  color: rgba(255, 244, 220, 0.88);
-  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.85);
+  margin: 0;
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  color: rgba(255, 244, 220, 0.86);
+}
+.intro__eyebrow b {
+  font-weight: 400;
+  letter-spacing: inherit;
+  color: inherit;
 }
 
 /* ---------------- 零点祝福（置于中下部，上方留给 2027 烟花） ---------------- */
@@ -861,20 +873,20 @@ button:focus-visible, a:focus-visible {
   .hud-brand__timer { font-size: 12px; }
 
   .hud-tools {
-    top: max(14px, env(safe-area-inset-top));
+    top: calc(max(14px, env(safe-area-inset-top)) + 70px);
     right: max(12px, env(safe-area-inset-right));
-    gap: 6px;
+    gap: 7px;
   }
-  .icon-btn { width: 34px; height: 34px; }
+  .icon-btn { width: 38px; height: 38px; }
   .icon-btn svg { width: 16px; height: 16px; }
 
   .gesture-panel {
-    top: calc(max(14px, env(safe-area-inset-top)) + 44px);
+    top: calc(max(14px, env(safe-area-inset-top)) + 116px);
     right: max(12px, env(safe-area-inset-right));
     width: 128px;
   }
   .gesture-pill {
-    top: calc(max(14px, env(safe-area-inset-top)) + 44px);
+    top: calc(max(14px, env(safe-area-inset-top)) + 116px);
     right: max(12px, env(safe-area-inset-right));
   }
 
@@ -903,7 +915,8 @@ button:focus-visible, a:focus-visible {
   .intro__actions .btn-outline { height: 42px; font-size: 12.5px; }
   .intro__foot { margin-top: 14px; font-size: 11px; }
 
-  .countdown-layer { top: 28%; }
+  .countdown-layer { top: max(14px, env(safe-area-inset-top)); gap: 12px; padding: 6px 16px; }
+  .countdown-layer__num { font-size: 34px; min-width: 34px; }
   .countdown-layer__eyebrow { font-size: 11.5px; letter-spacing: 0.24em; }
   .countdown-layer__sub { font-size: 13px; }
 

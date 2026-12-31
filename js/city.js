@@ -1,11 +1,14 @@
 import * as THREE from "three";
 
 /**
- * 江畔都市模块（第二版）：
- *  - 深邃蓝黑玻璃幕墙 + 低亮灯率琥珀金窗格，天际线高低错落留白
- *  - 地标主塔：连续微收分四棱摩天塔、立面暖金窗格、正立面连续 LED 长屏、金色锥顶尖针
- *  - 横跨江心的跨江斜拉桥（两座暖金泛光 A 字桥塔 + 金色拉索与桥身灯串 + 红白车流）
- *  - 两岸堤岸细金灯带、江面观光游轮、细腻暖金扫天细光束
+ * 江畔都市模块（商业级重构版）：
+ *  - 城市总规：内凹海湾曲线岸线 + 三峰簇群 CBD（地标核心、双子副峰、外围梯度衰减）+ 街块共享裙房界面与街道峡谷
+ *  - 5 类建筑原型（切角玻璃幕墙、退台 Art Deco、错位堆叠、双子连体、滨水裙房），全部 InstancedMesh 实例化
+ *  - 立面材质基于 MeshStandardMaterial + onBeforeCompile：吃 PMREM 城市夜景环境反射、月光、统一雾效与色调映射；
+ *    注入带 fwidth 抗锯齿与距离 LOD 的 1.5m×4.1m 幕墙单元、楼层成片亮灭逻辑、2.5D 室内视差纵深与金属竖梃分格
+ *  - 地标主塔：圆角方截面扭转收分超高层 + 双层退台内透塔冠 + 尖针 + 媒体立面 LED（倒数时大屏亮巨字，绝不熄屏）
+ *  - 跨江斜拉桥：连接远岸与右侧江心岛的跨海汊通道，两端落在真实陆地并延伸引桥；纵桥向 A 字浅色混凝土塔身（不重叠）、
+ *    钢灰色细拉索（非发光金蛛网）、桥底暖色洗水灯带、桥面长曝光细车流与入水桥墩
  */
 
 function mulberry32(seed) {
@@ -19,172 +22,426 @@ function mulberry32(seed) {
   };
 }
 
-const buildingVertex = /* glsl */ `
-  attribute float aSeed;
-  attribute float aTint;
-  varying vec3 vWorld;
-  varying vec3 vNormalW;
-  varying vec2 vUv;
-  varying float vSeed;
-  varying float vTint;
-  void main() {
-    vUv = uv;
-    vSeed = aSeed;
-    vTint = aTint;
-    vec4 wp = vec4(position, 1.0);
-    #ifdef USE_INSTANCING
-      wp = instanceMatrix * wp;
-      vNormalW = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
-    #else
-      vNormalW = normalize(mat3(modelMatrix) * normal);
-    #endif
-    wp = modelMatrix * wp;
-    vWorld = wp.xyz;
-    gl_Position = projectionMatrix * viewMatrix * wp;
-  }
-`;
+// 远岸海湾曲线（江水沿 X 流动，水在 z > zShore(x) 一侧）
+export function shoreZ(x) {
+  return -122 + 13 * Math.sin((x - 20) / 115) + 6.5 * Math.cos(x / 48);
+}
 
-const buildingFragment = /* glsl */ `
-  uniform float uTime;
-  uniform float uPulse;
-  varying vec3 vWorld;
-  varying vec3 vNormalW;
-  varying vec2 vUv;
-  varying float vSeed;
-  varying float vTint;
+// 右侧江心岛（承接跨江大桥另一端与滨水低层建筑群），椭圆缓坡陆地
+const ISLAND = { cx: 178, cz: -30, rx: 72, rz: 46 };
+export function isOnIsland(x, z, margin = 0) {
+  const dx = (x - ISLAND.cx) / (ISLAND.rx - margin);
+  const dz = (z - ISLAND.cz) / (ISLAND.rz - margin);
+  return dx * dx + dz * dz < 1;
+}
 
-  float hash21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
-  }
+/* ============================================================================
+ * 幕墙 PBR 材质（MeshStandardMaterial + 注入幕墙单元、室内视差、楼层亮灯逻辑）
+ * geometry 的 uv 直接记录「局部真实米数」：u=沿立面米数，v=离地面/构件底米数
+ * instance 属性：aBldg = (建筑种子, 业态类型 0办公/1酒店/2裙房, 亮灯倍率, 屋顶标识用不到)
+ * ========================================================================== */
+function createFacadeMaterial(sharedUniforms, { envMapIntensity = 1.0 } = {}) {
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.85,
+    metalness: 0.05,
+    envMapIntensity,
+  });
 
-  void main() {
-    vec3 n = normalize(vNormalW);
-    // 正立面与侧立面受光差强化体量层次（不是平板色块）
-    float sideShade = abs(n.z) > 0.5 ? 1.0 : 0.58;
-    vec3 glassDark = mix(vec3(0.004, 0.009, 0.022), vec3(0.01, 0.021, 0.044), clamp(vWorld.y / 80.0, 0.0, 1.0)) * sideShade;
-    vec3 col = glassDark;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = sharedUniforms.uTime;
+    shader.uniforms.uPulse = sharedUniforms.uPulse;
+    shader.uniforms.uSkyFlash = sharedUniforms.uSkyFlash;
 
-    if (abs(n.y) < 0.5) {
-      float along = abs(n.z) > 0.5 ? vWorld.x : vWorld.z;
-      float colW = 1.32;
-      float rowH = 2.35;
-      float colId = floor(along / colW);
-      float rowId = floor(vWorld.y / rowH);
-      vec2 cell = vec2(fract(along / colW), fract(vWorld.y / rowH));
-
-      // 结构开间竖向凹槽（每 4 窗 5.28m 一组结构分格）
-      float bay = fract(along / 5.28);
-      float bayGroove = clamp(step(bay, 0.022) + step(0.978, bay), 0.0, 1.0);
-
-      // 机电设备层（约每 11 层一层百叶机房，不打窗孔）
-      float mechFloor = step(10.4, mod(rowId + floor(vSeed * 7.0), 11.0));
-
-      // 窗洞、外扩窗套 AO 与层间金属墙板
-      float inWin = step(0.14, cell.x) * step(cell.x, 0.86) * step(0.24, cell.y) * step(cell.y, 0.76);
-      float outer = step(0.07, cell.x) * step(cell.x, 0.93) * step(0.16, cell.y) * step(cell.y, 0.84);
-      float frameBand = clamp(outer - inWin, 0.0, 1.0);
-
-      float h = hash21(vec2(colId, rowId) + vSeed * 97.0);
-      float h2 = hash21(vec2(rowId * 1.7, colId * 0.3) + vSeed * 31.0);
-      float floorOcc = step(0.18, hash21(vec2(rowId, vSeed * 53.0)));
-      float podiumMask = step(6.6, vWorld.y) * step(vUv.y, 0.962);
-
-      // 窗内百叶帘遮挡高度 + 十字中梃分割窗玻璃（细节密度参照赛博朋克2077 幕墙）
-      float blindTop = 0.28 + 0.48 * hash21(vec2(colId * 3.1, rowId * 1.9) + vSeed);
-      float blindPass = 1.0 - step(blindTop, cell.y) * step(0.42, h2);
-      float crossBar = step(abs(cell.x - 0.5), 0.022) + step(abs(cell.y - 0.52), 0.03);
-      float lit = step(1.0 - (0.25 + vTint * 0.16), h) * inWin * blindPass * (1.0 - clamp(crossBar, 0.0, 1.0))
-                * (1.0 - mechFloor) * floorOcc * podiumMask;
-
-      // 色温：暖金/香槟/琥珀为主（>86%），少量冷青与霓虹粉作 2077 式立面点缀
-      float cPick = hash21(vec2(colId * 0.7, rowId * 2.3) + vSeed * 11.0);
-      vec3 wCol = vec3(1.06, 0.66, 0.25);
-      if (cPick > 0.78) wCol = vec3(1.0, 0.86, 0.62);
-      else if (cPick > 0.64) wCol = vec3(1.0, 0.46, 0.13);
-      if (cPick < 0.032) wCol = vec3(0.28, 0.85, 0.88);
-      else if (cPick > 0.976) wCol = vec3(1.0, 0.34, 0.52);
-      col += wCol * lit * (0.34 + 0.74 * h2) * sideShade;
-
-      // 层间金属墙板与窗套暗框、机房百叶、结构凹槽
-      vec3 spandrelCol = vec3(0.014, 0.022, 0.038) * sideShade;
-      col = mix(col, spandrelCol, (1.0 - outer) * podiumMask * (1.0 - mechFloor) * 0.78);
-      col *= (1.0 - frameBand * 0.62);
-      float louver = step(0.5, fract(vWorld.y * 3.4));
-      col = mix(col, vec3(0.008, 0.012, 0.022) + vec3(0.028, 0.034, 0.048) * louver * sideShade, mechFloor * podiumMask);
-      col = mix(col, col * 0.3 + vec3(0.014, 0.02, 0.034) * sideShade, bayGroove);
-
-      // 底部商业裙房：大面积玻璃橱窗 + 竖向店招分格 + 水平霓虹灯槽
-      if (vWorld.y > 0.25 && vWorld.y < 6.7) {
-        float shopX = fract(along / 4.6);
-        float shopGlass = step(0.08, shopX) * step(shopX, 0.92) * step(0.6, vWorld.y) * step(vWorld.y, 4.55);
-        float shopOn = step(0.16, hash21(vec2(floor(along / 4.6), floor(vSeed * 100.0))));
-        vec3 shopCol = vSeed > 0.5 ? vec3(1.35, 0.88, 0.42) : vec3(1.25, 0.62, 0.22);
-        col += shopCol * shopGlass * shopOn * (0.42 + 0.32 * step(0.45, fract(shopX * 3.0))) * sideShade;
-        float neonBar = smoothstep(4.95, 5.06, vWorld.y) * (1.0 - smoothstep(5.22, 5.34, vWorld.y));
-        vec3 neonCol = vTint > 0.9 ? vec3(0.28, 1.15, 1.05) : (vTint > 0.76 ? vec3(1.3, 0.36, 0.28) : vec3(1.5, 0.96, 0.34));
-        col += neonCol * neonBar * 0.85;
-      }
-
-      // 底部暖金反照与顶部细双线轮廓（细金线而非宽色带）
-      col += vec3(1.0, 0.55, 0.16) * exp(-vWorld.y * 0.15) * 0.065 * sideShade;
-      float rim1 = smoothstep(0.985, 0.988, vUv.y) * (1.0 - smoothstep(0.990, 0.992, vUv.y));
-      float rim2 = smoothstep(0.996, 0.998, vUv.y);
-      vec3 rimCol = vTint > 0.9 ? vec3(0.42, 0.8, 0.9) : vec3(1.2, 0.78, 0.3);
-      col += rimCol * (rim1 * 0.45 + rim2 * 0.8) * (0.6 + uPulse * 1.1);
-
-      float wave = sin(vWorld.y * 0.14 - uTime * 4.5 + vSeed * 6.28);
-      col += vec3(1.0, 0.64, 0.2) * smoothstep(0.86, 1.0, wave) * uPulse * 0.2;
-    } else {
-      col = vec3(0.005, 0.008, 0.016);
-    }
-
-    float haze = smoothstep(95.0, 265.0, -vWorld.z);
-    col = mix(col, vec3(0.008, 0.012, 0.026), haze * 0.72);
-    gl_FragColor = vec4(col, 1.0);
-  }
-`;
-
-function applyFacadeWindows(material, { tintMix = 0.2, density = 2.4 } = {}) {
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uFacadeTint = { value: tintMix };
-    shader.uniforms.uFacadeDensity = { value: density };
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vFacWorld;\nvarying vec3 vFacNormal;")
       .replace(
-        "#include <worldpos_vertex>",
-        "#include <worldpos_vertex>\nvec4 fwPos = modelMatrix * vec4(transformed, 1.0);\nvFacWorld = fwPos.xyz;\nvFacNormal = normalize(mat3(modelMatrix) * objectNormal);"
+        "#include <common>",
+        `#include <common>
+        attribute vec4 aBldg;
+        varying vec2 vMeters;
+        varying vec4 vBldg;
+        varying vec3 vLocalNormal;
+        varying vec3 vViewLocal;
+        varying float vWorldHeight;`
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        vMeters = uv;
+        vBldg = aBldg;
+        vLocalNormal = normal;
+        vec4 originWorld = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        vec3 viewW = cameraPosition - originWorld.xyz;
+        // 将观察方向变换到实例局部空间（考虑旋转与缩放），供室内视差求交使用
+        #ifdef USE_INSTANCING
+          mat3 im3 = mat3(instanceMatrix);
+        #else
+          mat3 im3 = mat3(1.0);
+        #endif
+        vec3 iscale = vec3(max(length(im3[0]), 1e-4), max(length(im3[1]), 1e-4), max(length(im3[2]), 1e-4));
+        vec3 vx = im3[0] / (iscale.x * iscale.x);
+        vec3 vy = im3[1] / (iscale.y * iscale.y);
+        vec3 vz = im3[2] / (iscale.z * iscale.z);
+        vViewLocal = vec3(dot(viewW, vx), dot(viewW, vy), dot(viewW, vz));
+        #ifdef USE_INSTANCING
+          vWorldHeight = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).y;
+        #else
+          vWorldHeight = (modelMatrix * vec4(transformed, 1.0)).y;
+        #endif`
       );
+
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
-        varying vec3 vFacWorld;
-        varying vec3 vFacNormal;
-        uniform float uFacadeTint;
-        uniform float uFacadeDensity;
-        float facHash(vec2 p) { p = fract(p * vec2(127.1, 311.7)); p += dot(p, p + 19.19); return fract(p.x * p.y); }`
+        uniform float uTime;
+        uniform float uPulse;
+        uniform float uSkyFlash;
+        varying vec2 vMeters;
+        varying vec4 vBldg;
+        varying vec3 vLocalNormal;
+        varying vec3 vViewLocal;
+        varying float vWorldHeight;
+
+        float fHash21(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 34.23);
+          return fract(p.x * p.y);
+        }
+        float aaStep(float e, float x, float fw) {
+          return smoothstep(e - fw * 0.6, e + fw * 0.6, x);
+        }`
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        float isWall = 1.0 - smoothstep(0.35, 0.55, abs(vLocalNormal.y));
+        float along = abs(vLocalNormal.x) > 0.5 ? vMeters.x : vMeters.x; // vMeters.x 已在几何里按立面周长/面宽展开
+        // 对称开间：以构件中心为基准排布 1.52m 单元，mullion 落在沿面坐标的 colW 整数倍上
+        float colW = 1.52;
+        float rowH = 4.12;
+        float fwX = max(fwidth(vMeters.x), 0.001);
+        float distFade = smoothstep(520.0, 1150.0, length(vViewLocal)); // 远景抗摩尔纹 LOD
+
+        float uCell = vMeters.x / colW;
+        float bayDist = abs(fract(uCell + 0.5) - 0.5); // 0 在竖梃中心，0.5 在玻璃中心
+        float bay = bayDist;
+        float fl = fract(vMeters.y / rowH);
+        float colId = floor(uCell + 0.5);
+        float rowId = floor(vMeters.y / rowH);
+        float seed = vBldg.x;
+        float bType = vBldg.y; // 0 办公, 1 酒店公寓, 2 商业裙房
+
+        // 玻璃幕墙占开间 ~88%（竖梃 0.18m），层高内玻璃占 ~80%（楼板层间铝板 0.8m），无十字窗棂
+        float mx = bay * colW; // 距最近竖梃中心的米数（0~0.76）
+        float glassY = smoothstep(0.13, 0.17, fl) * (1.0 - smoothstep(0.83, 0.87, fl));
+        float glassX = smoothstep(0.035, 0.06, mx);
+        float glass = glassX * glassY;
+
+        // 抗锯齿软混合：当窗格小于像素时玻璃占比收敛到均值 0.65
+        float pxBay = fwX / colW;
+        glass = mix(glass, 0.68, clamp(pxBay * 1.8, 0.0, 0.85));
+
+        // 楼层级亮灯成组（写字楼同层成片亮、部分楼层全灭；酒店楼层内零散）
+        float floorH = fHash21(vec2(rowId, floor(seed * 997.0)));
+        float floorOccupied = step(0.24, floorH); // 24% 楼层整层暗
+        float floorDensityOffice = floorOccupied * (0.2 + 0.34 * fHash21(vec2(rowId * 1.7, seed * 31.0)));
+        float floorDensityHotel = 0.1 + 0.16 * floorH;
+        float density = mix(floorDensityOffice, floorDensityHotel, step(0.5, bType) * (1.0 - step(1.5, bType)));
+        if (bType > 1.5) density = 0.92;
+
+        // 室内 2.5D 视差：用局部观察方向在窗洞内偏移采样点，制造房间深度与室内分隔墙滑动
+        // 室内纵深视差：视线的切向分量在侧立面与正立面都成立（按面法线取切向分量）
+        float isSide = step(0.5, abs(vLocalNormal.x));
+        float viewTangent = mix(vViewLocal.x, vViewLocal.z, isSide);
+        float viewNormal = mix(abs(vViewLocal.z), abs(vViewLocal.x), isSide);
+        float vSlope = viewTangent / max(viewNormal, 0.35);
+        // 视差偏移必须远小于一个开间（否则掠射侧立面整面墙采样同一房间而变成大块奶油亮板）
+        float depthMeters = 1.2 + 1.8 * fHash21(vec2(colId + seed * 17.0, rowId));
+        float parallaxShift = clamp(vSlope * depthMeters * 0.035, -0.38, 0.38);
+        float rColId = floor(uCell + 0.5 + parallaxShift);
+        float rBay = fract(uCell + 0.5 + parallaxShift);
+
+        float hRoom = fHash21(vec2(rColId, rowId) + seed * 113.0);
+        float lit = step(1.0 - density, hRoom);
+        // 房间纵深遮蔽：远离视线一侧墙略暗、顶板反射柔光、室内隔断暗条
+        float roomShade = (0.72 + 0.28 * rBay) * (0.84 + 0.16 * sin(fl * 3.14159));
+
+        // 色温：办公 3600K 暖白、酒店 2900K 琥珀暖、裙房 2700K 暖金（线性空间近似）
+        vec3 officeC = vec3(1.0, 0.83, 0.62);
+        vec3 hotelC = vec3(1.0, 0.68, 0.36);
+        vec3 retailC = vec3(1.0, 0.72, 0.38);
+        vec3 warmC = bType > 1.5 ? retailC : mix(officeC, hotelC, step(0.5, bType));
+        // 少量楼层的冷暖微差（不做随机霓虹粉/青像素）
+        if (fHash21(vec2(floor(rowId * 0.5), seed * 71.0)) > 0.88) warmC = vec3(0.86, 0.92, 1.0);
+
+        float bScale = vBldg.z;
+        float winIntensity = (0.095 + 0.19 * hRoom) * roomShade * bScale * (bType > 1.5 ? 1.85 : 1.0);
+        // 极少量精品高亮窗进入软膝 Bloom 边缘，绝不整片糊白
+        float sparkle = step(0.972, fHash21(vec2(colId * 3.3, rowId * 2.1) + seed * 5.0)) * 0.28;
+
+        // 玻璃底色与金属层间板/竖梃颜色（线性的深冷灰蓝玻璃，配合 IBL 反射产生体积）
+        vec3 glassAlbedo = vec3(0.013, 0.022, 0.042);
+        vec3 spandrelAlbedo = vec3(0.013, 0.018, 0.028);
+        vec3 mullionAlbedo = vec3(0.032, 0.038, 0.05);
+        vec3 baseWall = mix(spandrelAlbedo, glassAlbedo, glass);
+        float mullion = 1.0 - glassX;
+        baseWall = mix(baseWall, mullionAlbedo, mullion * 0.7);
+
+        // 室内光作为自发光透出（受玻璃菲涅尔与室内折射衰减，不靠墙面漆）
+        vec3 interiorEmissive = warmC * (lit * winIntensity + sparkle * bScale) * glass * roomShade;
+        // 裙房橱窗：整跨连续明亮橱窗 + 竖向店招柱间节奏
+        if (bType > 1.5) {
+          float shopSpan = fract(vMeters.x / 7.6);
+          float pier = smoothstep(0.88, 0.95, shopSpan);
+          interiorEmissive *= (1.0 - pier * 0.85);
+          // 底层骑楼暖色灯槽
+          float eave = exp(-pow((fl - 0.9) / 0.035, 2.0));
+          interiorEmissive += vec3(1.0, 0.66, 0.3) * eave * 0.45;
+        }
+
+        // 屋顶 / 地面面：石材深灰金属屋顶，不是纯黑
+        vec3 roofAlbedo = vec3(0.045, 0.052, 0.066);
+        diffuseColor.rgb = mix(roofAlbedo, baseWall, isWall);
+        vec3 facadeEmissive = mix(vec3(0.0), interiorEmissive, isWall);
+
+        // 距离 LOD：远景窗户平滑收敛到整层平均辉度，消除闪烁
+        float avgFloorLum = density * 0.16 * bScale * (bType > 1.5 ? 1.8 : 1.0);
+        facadeEmissive = mix(facadeEmissive, warmC * avgFloorLum * glass * 0.85, distFade * 0.6);
+
+        // 烟花绽放时玻璃幕墙反射天空闪光（让全城玻璃同步回应烟花）
+        facadeEmissive += vec3(0.45, 0.36, 0.22) * uSkyFlash * 0.12 * glass * isWall;`
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
+        roughnessFactor = mix(0.92, mix(0.88, 0.42, glass), isWall);`
+      )
+      .replace(
+        "#include <metalnessmap_fragment>",
+        `#include <metalnessmap_fragment>
+        metalnessFactor = mix(0.02, mix(0.02, 0.16, glass), isWall);`
       )
       .replace(
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
-        if (abs(vFacNormal.y) < 0.5) {
-          float along = abs(vFacNormal.z) > 0.5 ? vFacWorld.x : vFacWorld.z;
-          float colId = floor(along / uFacadeDensity);
-          float rowId = floor(vFacWorld.y / 2.8);
-          vec2 cell = vec2(fract(along / uFacadeDensity), fract(vFacWorld.y / 2.8));
-          float hw = facHash(vec2(colId, rowId) + 3.7);
-          float blind = 1.0 - step(0.35 + 0.4 * facHash(vec2(colId * 2.1, rowId) + 9.3), cell.y) * step(0.5, hw);
-          float crossBar = step(abs(cell.x - 0.5), 0.028) + step(abs(cell.y - 0.5), 0.034);
-          float inPane = step(0.2, cell.x) * step(cell.x, 0.8) * step(0.26, cell.y) * step(cell.y, 0.74);
-          float lit = step(0.72, hw) * inPane * blind * (1.0 - clamp(crossBar, 0.0, 1.0)) * step(0.5, mod(rowId, 13.0));
-          vec3 wCol = mix(vec3(1.0, 0.64, 0.26), vec3(0.6, 0.82, 1.0), uFacadeTint);
-          totalEmissiveRadiance += wCol * lit * (0.3 + 0.5 * hw);
-        }`
+        totalEmissiveRadiance += facadeEmissive;`
       );
   };
-  return material;
+  return mat;
+}
+
+/* ============================================================================
+ * 几何工具：给几何体写入「立面展开米数 UV」与合并
+ * ========================================================================== */
+function setBoxFacadeUVs(geo, width, height, depth, offsetY = 0) {
+  const pos = geo.attributes.position;
+  const nor = geo.attributes.normal;
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const nx = Math.abs(nor.getX(i)), ny = Math.abs(nor.getY(i));
+    const x = pos.getX(i), y = pos.getY(i) + offsetY, z = pos.getZ(i);
+    if (ny > 0.5) {
+      uv.setXY(i, x, z);
+    } else if (nx > 0.5) {
+      // 侧面沿 Z 展开，面宽 depth 对称分布：以 ±depth/2 为中心
+      uv.setXY(i, (z >= 0 ? depth * 0.5 - z : -depth * 0.5 - z) * -1 + (z >= 0 ? depth : -depth) * 0 + (z - (z >= 0 ? 0 : 0)), y);
+      // 直接使立面局部沿面内米数居中，窗格按模数对齐即可：
+      uv.setXY(i, z, y);
+    } else {
+      uv.setXY(i, x, y);
+    }
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+function makeBox(w, h, d, yBase = 0, xOff = 0, zOff = 0, rotY = 0) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  g.translate(0, h / 2, 0);
+  if (rotY) g.rotateY(rotY);
+  g.translate(xOff, yBase, zOff);
+  setBoxFacadeUVs(g, w, h, d);
+  // 平移后重新计算立面 UV 的局部高度（扣除 yBase 以构件自身底为起始，裙房则从地面起算）
+  const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    if (Math.abs(nor.getY(i)) < 0.5) {
+      uv.setY(i, pos.getY(i));
+      const localU = Math.abs(nor.getX(i)) > 0.5 ? pos.getZ(i) - zOff : pos.getX(i) - xOff;
+      uv.setX(i, localU);
+    }
+  }
+  return g;
+}
+
+// 合并多个非索引 BufferGeometry（position/normal/uv）
+function mergeGeometries(geos) {
+  let total = 0;
+  const nonIdx = geos.map((g) => {
+    const ng = g.index ? g.toNonIndexed() : g;
+    if (ng !== g) g.dispose();
+    total += ng.attributes.position.count;
+    return ng;
+  });
+  const pos = new Float32Array(total * 3);
+  const nor = new Float32Array(total * 3);
+  const uv = new Float32Array(total * 2);
+  let o = 0;
+  for (const g of nonIdx) {
+    const n = g.attributes.position.count;
+    pos.set(g.attributes.position.array, o * 3);
+    nor.set(g.attributes.normal.array, o * 3);
+    if (g.attributes.uv) uv.set(g.attributes.uv.array, o * 2);
+    o += n;
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  out.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+  out.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  out.computeBoundingSphere();
+  return out;
+}
+
+// 圆角矩形截面（superellipse）扭转收分塔身：周长弧长作 u，高度作 v，确保曲面幕墙开间连续均匀
+function makeTwistedSuperellipseTower(wBottom, wTop, height, radialSegs = 64, heightSegs = 32, twistDeg = 14, pExp = 3.4, yUvOffset = 0) {
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  const perimeter = [];
+  // 单位宽（w=1，全宽）超椭圆的精确弧长表，再乘以对应高度处的实际宽度 w 得到真实米数 u
+  let arc = 0;
+  let prevX = null, prevZ = null;
+  for (let i = 0; i <= radialSegs; i++) {
+    const a = (i / radialSegs) * Math.PI * 2;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const sx = Math.sign(ca) * Math.pow(Math.abs(ca), 2 / pExp) * 0.5;
+    const sz = Math.sign(sa) * Math.pow(Math.abs(sa), 2 / pExp) * 0.5;
+    if (prevX !== null) arc += Math.hypot(sx - prevX, sz - prevZ);
+    perimeter.push(arc);
+    prevX = sx; prevZ = sz;
+  }
+
+  for (let j = 0; j <= heightSegs; j++) {
+    const t = j / heightSegs;
+    const w = THREE.MathUtils.lerp(wBottom, wTop, t);
+    const twist = THREE.MathUtils.degToRad(twistDeg * t);
+    const ct = Math.cos(twist), st = Math.sin(twist);
+    for (let i = 0; i <= radialSegs; i++) {
+      const a = (i / radialSegs) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const sx = Math.sign(ca) * Math.pow(Math.abs(ca), 2 / pExp) * (w * 0.5);
+      const sz = Math.sign(sa) * Math.pow(Math.abs(sa), 2 / pExp) * (w * 0.5);
+      const rx = sx * ct - sz * st;
+      const rz = sx * st + sz * ct;
+      positions.push(rx, t * height, rz);
+      // 顶点高度从 y=0 开始；塔身整体抬高 BODY_BASE 后，窗格楼层底界与基座对齐（基座顶 13.6 / 4.12 = 3.3）
+      uvs.push(perimeter[i] * w, t * height + yUvOffset);
+    }
+  }
+  for (let j = 0; j < heightSegs; j++) {
+    for (let i = 0; i < radialSegs; i++) {
+      const a = j * (radialSegs + 1) + i;
+      const b = a + radialSegs + 1;
+      indices.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  // 修正侧边索引顺序确保法线朝外
+  const nor = geo.attributes.normal;
+  if (nor.getX(0) * positions[0] + nor.getZ(0) * positions[2] < 0) {
+    const idx = geo.index.array;
+    for (let i = 0; i < idx.length; i += 3) { const tmp = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = tmp; }
+    geo.index.needsUpdate = true;
+    geo.computeVertexNormals();
+  }
+  return geo;
+}
+
+/* ============================================================================
+ * 5 类建筑原型几何（基准尺寸约 24~30m 宽，非均匀实例缩放范围控制在 0.72~1.35）
+ * ========================================================================== */
+function buildArchetypes() {
+  // A. 切角玻璃幕墙超高层：切角八角平面（旋转盒子 45° 组合代价高，直接构造切角棱柱）
+  function chamferPrism(w, d, cut, h) {
+    const hw = w / 2, hd = d / 2;
+    const pts = [
+      [-hw + cut, -hd], [hw - cut, -hd], [hw, -hd + cut], [hw, hd - cut],
+      [hw - cut, hd], [-hw + cut, hd], [-hw, hd - cut], [-hw, -hd + cut],
+    ];
+    const pos = [], uvs = [], idx = [];
+    let arc = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p0 = pts[i], p1 = pts[(i + 1) % pts.length];
+      const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+      const base = pos.length / 3;
+      // 每个面独立 4 顶点，u 从面局部坐标展开保证角部不开半窗：直接用全局弧长即可
+      pos.push(p0[0], 0, p0[1], p1[0], 0, p1[1], p1[0], h, p1[1], p0[0], h, p0[1]);
+      uvs.push(arc, 0, arc + len, 0, arc + len, h, arc, h);
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      arc += len;
+    }
+    // 顶盖
+    const topCenter = pos.length / 3;
+    pos.push(0, h, 0); uvs.push(0, 0);
+    for (let i = 0; i < pts.length; i++) { pos.push(pts[i][0], h, pts[i][1]); uvs.push(pts[i][0], pts[i][1]); }
+    for (let i = 0; i < pts.length; i++) idx.push(topCenter, topCenter + 1 + ((i + 1) % pts.length), topCenter + 1 + i);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  const A = mergeGeometries([
+    chamferPrism(26, 24, 4.2, 68),
+    chamferPrism(21, 19, 3.4, 8).translate(0, 68, 0), // 顶部退台机房层（也走幕墙或暗色顶）
+  ]);
+  // 屋顶盖默认材质即走屋顶逻辑，塔冠亮带由冠层材质单独加
+
+  // B. 退台 Art Deco 摩天楼：四级收分 1 : 0.82 : 0.64 : 0.46
+  const B = mergeGeometries([
+    makeBox(28, 36, 24, 0),
+    makeBox(23, 16, 19.5, 36),
+    makeBox(18, 12, 15.5, 52),
+    makeBox(13, 9, 11.5, 64),
+    makeBox(7.5, 5, 7, 73),
+  ]);
+
+  // C. 错位堆叠体块塔（雕塑感现代高层，体块交接处带通高避难层凹槽）
+  const C = mergeGeometries([
+    makeBox(28, 30, 22, 0, -1.5, 0, 0),
+    makeBox(25, 24, 21, 30, 2.5, 1.2, 0.06),
+    makeBox(22, 22, 20, 54, -1.0, -0.8, -0.05),
+    makeBox(17, 9, 16, 76, 0.5, 0, 0),
+  ]);
+
+  // D. 双子连体塔（两栋平行四棱塔 + 中部通透玻璃空中连廊，城市记忆点）
+  const D = mergeGeometries([
+    makeBox(15, 74, 20, 0, -11, 0),
+    makeBox(15, 66, 20, 0, 11, 0),
+    makeBox(9, 5.5, 16, 38, 0, 0), // 空中连廊
+    makeBox(13, 6, 18, 74, -11, 0),
+  ]);
+
+  // E. 滨水商业裙房 / 街区街墙（3~5 层，明亮橱窗与骑楼柱廊）
+  const E = mergeGeometries([
+    makeBox(30, 15, 24, 0),
+    makeBox(24, 5, 19, 15, 1.5, -1),
+  ]);
+
+  return [
+    { geo: A, key: "glass", bType: 0, env: 1.25, crownY: 68, w: 26, d: 24 },
+    { geo: B, key: "artdeco", bType: 1, env: 1.0, crownY: 64, w: 28, d: 24 },
+    { geo: C, key: "stacked", bType: 0, env: 1.1, crownY: 76, w: 28, d: 22 },
+    { geo: D, key: "twin", bType: 0, env: 1.15, crownY: 74, w: 37, d: 20 },
+    { geo: E, key: "podium", bType: 2, env: 0.95, crownY: 15, w: 30, d: 24 },
+  ];
 }
 
 export function createCity(scene) {
@@ -196,951 +453,976 @@ export function createCity(scene) {
   const sharedUniforms = {
     uTime: { value: 0 },
     uPulse: { value: 0 },
+    uSkyFlash: { value: 0 },
   };
 
-  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
-  boxGeo.translate(0, 0.5, 0);
-  const specs = [];
+  const dummy = new THREE.Object3D();
 
-  const rows = [
-    { z: -104, count: 32, hMin: 14, hMax: 32, spread: 8, xRange: [-300, 300] },
-    { z: -134, count: 26, hMin: 24, hMax: 56, spread: 12, xRange: [-290, 290] },
-    { z: -172, count: 24, hMin: 34, hMax: 72, spread: 14, xRange: [-320, 320] },
+  // ================= 1. 城市地块规划（街区 + 三峰簇群 + 地标视线走廊） =================
+  const LANDMARK_POS = new THREE.Vector3(-28, 0, -168);
+  const peaks = [
+    { x: -28, z: -168, amp: 1.0, r: 70 },      // 主地标核心
+    { x: -102, z: -182, amp: 0.66, r: 62 },    // 左翼次峰
+    { x: 54, z: -186, amp: 0.72, r: 66 },      // 右翼次峰
+    { x: -178, z: -204, amp: 0.42, r: 75 },
+    { x: 136, z: -214, amp: 0.4, r: 78 },
   ];
-  for (const r of rows) {
-    for (let i = 0; i < r.count; i++) {
-      const t = (i + 0.5) / r.count;
-      let x = THREE.MathUtils.lerp(r.xRange[0], r.xRange[1], t) + (rand() - 0.5) * 6;
-      const centerBoost = Math.exp(-Math.pow((x + 10) / 90, 2));
-      const w = 9 + rand() * 9;
-      const d = 10 + rand() * 10;
-      const h = (r.hMin + rand() * (r.hMax - r.hMin)) * (0.62 + centerBoost * 0.55);
-      if (Math.abs(x + 10) < 20 && r.z > -150) {
-        x += x < -10 ? -26 : 26;
+
+  const buildings = [[], [], [], [], []]; // 按原型分桶 {x,y,z,sx,sy,sz,rotY,seed,bType,tint}
+  const placedAABB = [];
+
+  function overlaps(x, z, w, d) {
+    for (const b of placedAABB) {
+      if (Math.abs(x - b.x) < (w + b.w) * 0.5 + 5.5 && Math.abs(z - b.z) < (d + b.d) * 0.5 + 5.5) return true;
+    }
+    return false;
+  }
+
+  // 沿海湾法向排布 4 排街区，街区内部有裙房街墙
+  for (let ring = 0; ring < 5; ring++) {
+    const xMin = -330, xMax = 340;
+    const step = 36 + (ring % 2) * 6;
+    for (let x = xMin + (ring % 2) * 17; x < xMax; x += step) {
+      const jx = x + (rand() - 0.5) * 8;
+      const zLine = shoreZ(jx);
+      const z = zLine - 16 - ring * 42 - rand() * 10;
+      // 主塔正前方留 62m 宽滨水视线通廊：只放低层商业裙房，让主塔完整倒映江面
+      const inCorridor = Math.abs(jx - LANDMARK_POS.x) < 31 && z > -166;
+      const minShoreZ = shoreZ(jx) - 10;
+      if (z > minShoreZ) continue;
+
+      const wJ = 0.85 + rand() * 0.35;
+      if (inCorridor) {
+        // 滨水低层商业街（裙房）
+        const sx = 0.75 + rand() * 0.25, sz = 0.65 + rand() * 0.2;
+        const w = 30 * sx, d = 24 * sz;
+        if (!overlaps(jx, z, w, d)) {
+          placedAABB.push({ x: jx, z, w, d });
+          buildings[4].push({ x: jx, y: 2.4, z, sx, sy: 0.75 + rand() * 0.35, sz, rotY: (rand() - 0.5) * 0.12, seed: rand(), bType: 2 });
+        }
+        continue;
       }
-      specs.push({ x, z: r.z + (rand() - 0.5) * r.spread, w, h, d, seed: rand(), tint: rand() });
+
+      // 计算簇群峰值强度决定高度与原型
+      let pBest = 0;
+      for (const p of peaks) {
+        const dist = Math.hypot(jx - p.x, z - p.z);
+        pBest = Math.max(pBest, p.amp * Math.exp(-(dist * dist) / (p.r * p.r * 1.35)));
+      }
+      const ringDecay = 1 - ring * 0.13;
+      let hTarget = (18 + Math.pow(pBest, 1.25) * 76 + rand() * 16) * ringDecay;
+      if (ring >= 3) hTarget *= 0.78; // 远景楼不要高过近景簇群
+
+      // 原型选择：高层按比例分到切角玻璃 / Art Deco / 错位体块 / 双子塔；中低层与裙房街块补全
+      let archIdx = 0;
+      const pick = rand();
+      if (hTarget < 23) archIdx = 4;
+      else if (pick < 0.34) archIdx = 0;
+      else if (pick < 0.56) archIdx = 1;
+      else if (pick < 0.8) archIdx = 2;
+      else archIdx = 3;
+
+      // 不许多个地标高度接近主塔：主塔塔身 106m，背景塔身软封顶 92m
+      const protoH = [68, 64, 76, 74, 15][archIdx];
+      const maxBodyH = 74;
+      const sy = Math.min(hTarget / protoH, maxBodyH / protoH, archIdx === 4 ? 1.45 : 1.25);
+      const archW = [26, 28, 28, 37, 30][archIdx];
+      const archD = [24, 24, 22, 20, 24][archIdx];
+      const sx = Math.min(1.22, Math.max(0.72, (0.92 + rand() * 0.28) * (archIdx === 3 ? 0.95 : 1)));
+      const sz = 0.82 + rand() * 0.34;
+      const rotY = (rand() - 0.5) * (ring === 0 ? 0.22 : 0.16); // 临水街块顺岸线微转角
+
+      // 严格检查与已放置楼体的 AABB 包围（含旋转外扩余量），杜绝穿模互嵌
+      const effW = archW * sx + Math.abs(Math.sin(rotY)) * archD * sz;
+      const effD = archD * sz + Math.abs(Math.sin(rotY)) * archW * sx;
+      if (overlaps(jx, z, effW, effD)) continue;
+
+      // 避开主塔本体占用区
+      if (Math.hypot(jx - LANDMARK_POS.x, z - LANDMARK_POS.z) < 32) continue;
+
+      placedAABB.push({ x: jx, z, w: effW, d: effD });
+      buildings[archIdx].push({ x: jx, y: 2.4, z, sx, sy, sz, rotY, seed: rand(), bType: [0, 1, 0, 0, 2][archIdx] });
     }
   }
 
-  const bGeo = boxGeo.clone();
-  const seeds = new Float32Array(specs.length);
-  const tints = new Float32Array(specs.length);
-  specs.forEach((s, i) => { seeds[i] = s.seed; tints[i] = s.tint; });
-  bGeo.setAttribute("aSeed", new THREE.InstancedBufferAttribute(seeds, 1));
-  bGeo.setAttribute("aTint", new THREE.InstancedBufferAttribute(tints, 1));
+  // 左侧副地标：双子连体塔与 Art Deco 塔特意摆放在次峰位置（强化三峰轮廓）
+  // 先清掉占据次峰核心点的普通楼，再摆手工指定的地标塔
+  function clearAt(cx, cz, rad) {
+    for (let k = 0; k < buildings.length; k++) {
+      buildings[k] = buildings[k].filter((b) => Math.hypot(b.x - cx, b.z - cz) > rad);
+    }
+    for (let i = placedAABB.length - 1; i >= 0; i--) {
+      if (Math.hypot(placedAABB[i].x - cx, placedAABB[i].z - cz) < rad) placedAABB.splice(i, 1);
+    }
+  }
+  clearAt(-104, -184, 26);
+  buildings[3].push({ x: -104, y: 2.4, z: -184, sx: 1.08, sy: 1.22, sz: 1.08, rotY: 0.14, seed: 0.42, bType: 0 });
+  clearAt(56, -188, 24);
+  buildings[1].push({ x: 56, y: 2.4, z: -188, sx: 1.12, sy: 1.38, sz: 1.12, rotY: -0.08, seed: 0.77, bType: 1 });
 
-  const bMat = new THREE.ShaderMaterial({
-    uniforms: sharedUniforms,
-    vertexShader: buildingVertex,
-    fragmentShader: buildingFragment,
+  const archDefs = buildArchetypes();
+  const facadeMaterials = [];
+  const buildingMeshes = [];
+  archDefs.forEach((def, idx) => {
+    const list = buildings[idx];
+    if (!list.length) return;
+    const mat = createFacadeMaterial(sharedUniforms, { envMapIntensity: def.env });
+    facadeMaterials.push(mat);
+    const mesh = new THREE.InstancedMesh(def.geo, mat, list.length);
+    const bldgAttr = new Float32Array(list.length * 4);
+    list.forEach((b, i) => {
+      dummy.position.set(b.x, b.y, b.z);
+      dummy.rotation.set(0, b.rotY, 0);
+      dummy.scale.set(b.sx, b.sy, b.sz);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+      bldgAttr[i * 4] = b.seed;
+      bldgAttr[i * 4 + 1] = b.bType;
+      bldgAttr[i * 4 + 2] = 0.85 + b.seed * 0.4;
+      bldgAttr[i * 4 + 3] = 0;
+    });
+    def.geo.setAttribute("aBldg", new THREE.InstancedBufferAttribute(bldgAttr, 4));
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    buildingMeshes.push(mesh);
   });
-  const buildings = new THREE.InstancedMesh(bGeo, bMat, specs.length);
-  const dummy = new THREE.Object3D();
-  specs.forEach((s, i) => {
-    dummy.position.set(s.x, 0, s.z);
-    dummy.scale.set(s.w, s.h, s.d);
-    dummy.rotation.set(0, 0, 0);
+
+  // 地标塔冠暖光晕环（Art Deco 副地标 + 少数高层顶部的柔和冠部光，不做全城勾金边）
+  const crownGlowList = [];
+  buildings[1].forEach((b) => {
+    const topY = b.y + 73 * b.sy;
+    crownGlowList.push({ x: b.x, y: topY, z: b.z, w: 13 * b.sx, h: 9 * b.sy, d: 11 * b.sz, rotY: b.rotY });
+  });
+  buildings[3].forEach((b) => {
+    const topY = b.y + 74 * b.sy;
+    crownGlowList.push({ x: b.x - 11 * b.sx, y: topY - 6 * b.sy, z: b.z, w: 15.2 * b.sx, h: 6.2 * b.sy, d: 20.2 * b.sz, rotY: b.rotY });
+    crownGlowList.push({ x: b.x + 11 * b.sx, y: topY - 10 * b.sy, z: b.z, w: 15.2 * b.sx, h: 6.2 * b.sy, d: 20.2 * b.sz, rotY: b.rotY });
+  });
+  const crownGlowMat = new THREE.MeshStandardMaterial({
+    color: 0x1c2536,
+    emissive: new THREE.Color(1.0, 0.66, 0.26),
+    emissiveIntensity: 0.28,
+    roughness: 0.3,
+    metalness: 0.4,
+  });
+  const crownGlowMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), crownGlowMat, crownGlowList.length);
+  crownGlowList.forEach((c, i) => {
+    dummy.position.set(c.x, c.y - c.h * 0.5 + 0.7, c.z);
+    dummy.rotation.set(0, c.rotY, 0);
+    dummy.scale.set(c.w * 0.96, 1.2, c.d * 0.96);
     dummy.updateMatrix();
-    buildings.setMatrixAt(i, dummy.matrix);
+    crownGlowMesh.setMatrixAt(i, dummy.matrix);
   });
-  buildings.instanceMatrix.needsUpdate = true;
-  buildings.frustumCulled = false;
-  group.add(buildings);
+  crownGlowMesh.instanceMatrix.needsUpdate = true;
+  group.add(crownGlowMesh);
 
-  const beaconPositions = [];
-  specs.forEach((s) => { if (s.h > 52) beaconPositions.push(s.x, s.h + 0.4, s.z); });
+  // 航空障碍灯（极小红点，缓慢呼吸，不刺眼）
+  const beaconPos = [];
+  buildings.forEach((list, ai) => {
+    if (ai === 4) return;
+    list.forEach((b) => {
+      const h = b.y + [76, 78, 85, 80, 20][ai] * b.sy;
+      if (h > 58) beaconPos.push(b.x, h + 0.6, b.z);
+    });
+  });
   const beaconGeo = new THREE.BufferGeometry();
-  beaconGeo.setAttribute("position", new THREE.Float32BufferAttribute(beaconPositions, 3));
+  beaconGeo.setAttribute("position", new THREE.Float32BufferAttribute(beaconPos, 3));
   const beaconMat = new THREE.PointsMaterial({
-    color: new THREE.Color(1.3, 0.14, 0.1),
-    size: 0.9,
-    sizeAttenuation: true,
-    transparent: true,
-    opacity: 0.8,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
+    color: new THREE.Color(1.6, 0.12, 0.08), size: 1.15, sizeAttenuation: true, transparent: true, opacity: 0.85, depthWrite: false,
   });
   group.add(new THREE.Points(beaconGeo, beaconMat));
 
-  // ---------------- 建筑立体构件细节（赛博朋克2077 细节密度参照，全部实例化控制 draw calls） ----------------
-  // 1) 屋顶退台阁楼层（复用窗格 ShaderMaterial，轮廓不再一刀切）
-  const setbackSpecs = [];
-  specs.forEach((s, idx) => {
-    if (s.h > 26 && idx % 2 === 0 && Math.abs(s.x + 10) > 16) {
-      setbackSpecs.push({ x: s.x, z: s.z, w: s.w * (0.6 + rand() * 0.12), d: s.d * (0.62 + rand() * 0.12), h: 6 + rand() * 9, y: s.h, seed: (s.seed + 0.37) % 1, tint: s.tint });
-    }
-  });
-  const sGeo = bGeo.clone();
-  sGeo.setAttribute("aSeed", new THREE.InstancedBufferAttribute(new Float32Array(setbackSpecs.map((s) => s.seed)), 1));
-  sGeo.setAttribute("aTint", new THREE.InstancedBufferAttribute(new Float32Array(setbackSpecs.map((s) => s.tint)), 1));
-  const setbacks = new THREE.InstancedMesh(sGeo, bMat, setbackSpecs.length);
-  setbackSpecs.forEach((s, i) => {
-    dummy.position.set(s.x, s.y, s.z);
-    dummy.scale.set(s.w, s.h, s.d);
-    dummy.rotation.set(0, 0, 0);
-    dummy.updateMatrix();
-    setbacks.setMatrixAt(i, dummy.matrix);
-  });
-  setbacks.instanceMatrix.needsUpdate = true;
-  setbacks.frustumCulled = false;
-  group.add(setbacks);
-
-  // 2) 屋顶机电设备/冷却塔体块（建筑顶部丰富的天际线细节）
-  const hvacList = [];
-  for (const s of specs) {
-    const count = s.h > 40 ? 3 : 2;
-    for (let k = 0; k < count; k++) {
-      const bw = 1.6 + rand() * 2.6, bd = 1.6 + rand() * 2.4, bh = 1.2 + rand() * 2.6;
-      hvacList.push({ x: s.x + (rand() - 0.5) * s.w * 0.46, z: s.z + (rand() - 0.5) * s.d * 0.46, y: s.h + bh / 2, w: bw, h: bh, d: bd });
-    }
-  }
-  const hvacMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x1c283e, roughness: 0.62, metalness: 0.55 }), hvacList.length);
-  hvacList.forEach((h, i) => {
-    dummy.position.set(h.x, h.y, h.z);
-    dummy.scale.set(h.w, h.h, h.d);
-    dummy.rotation.set(0, 0, 0);
-    dummy.updateMatrix();
-    hvacMesh.setMatrixAt(i, dummy.matrix);
-  });
-  hvacMesh.instanceMatrix.needsUpdate = true;
-  group.add(hvacMesh);
-
-  // 3) 立面凸出竖向金属翼板（真实几何遮挡与侧光，破开平面贴图感）
-  const finList = [];
-  specs.forEach((s, idx) => {
-    if (s.z > -156 || idx % 2 === 0) {
-      const step = 2.4;
-      const n = Math.floor((s.w - 1.6) / step);
-      for (let k = 0; k <= n; k++) {
-        const xOff = -s.w / 2 + 0.8 + k * step;
-        finList.push({ x: s.x + xOff, y: s.h * 0.48 + 3.2, z: s.z + s.d / 2 + 0.28, h: s.h * 0.88 });
+  // ================= 2. 地形：曲线岸线驳岸 + 远岸陆地 + 右侧江心岛 =================
+  const groundMat = new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.88, metalness: 0.08, emissive: 0x060a14, emissiveIntensity: 0.4 });
+  // 远岸陆地网格：随 shoreZ(x) 曲线闭合到 -620
+  function buildLandStrip(zBack, y) {
+    const segs = 180;
+    const xs = [];
+    for (let i = 0; i <= segs; i++) xs.push(-600 + (1200 * i) / segs);
+    const pos = [], uvs = [], idx = [];
+    for (let i = 0; i <= segs; i++) {
+      const x = xs[i];
+      const zf = shoreZ(x) - 0.4;
+      pos.push(x, y, zf, x, y, zBack);
+      uvs.push(x, zf, x, zBack);
+      if (i < segs) {
+        const a = i * 2;
+        idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
       }
     }
-  });
-  const finMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.22, 1, 0.72), new THREE.MeshStandardMaterial({ color: 0x2c3c58, roughness: 0.36, metalness: 0.78 }), finList.length);
-  finList.forEach((f, i) => {
-    dummy.position.set(f.x, f.y, f.z);
-    dummy.scale.set(1, f.h, 1);
-    dummy.rotation.set(0, 0, 0);
-    dummy.updateMatrix();
-    finMesh.setMatrixAt(i, dummy.matrix);
-  });
-  finMesh.instanceMatrix.needsUpdate = true;
-  finMesh.frustumCulled = false;
-  group.add(finMesh);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+  group.add(new THREE.Mesh(buildLandStrip(-620, 2.4), groundMat));
 
-  // 4) 霓虹灯箱招牌（参考赛博朋克2077 立面灯箱质感：深底霓虹灯管 + 亮白灯芯 + 外发光，黑金为主少量青粉点缀）
-  function makeNeonCanvas(w, h, drawFn) {
-    const c = document.createElement("canvas");
-    c.width = w; c.height = h;
-    const ctx = c.getContext("2d");
-    ctx.fillStyle = "#050913";
-    ctx.fillRect(0, 0, w, h);
-    // 背板细金属格栅肌理
-    ctx.fillStyle = "rgba(120,150,200,0.055)";
-    for (let y = 0; y < h; y += 6) ctx.fillRect(0, y, w, 1);
-    drawFn(ctx, w, h);
-    // 内框高光细线
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    return tex;
-  }
-  function neonBorder(ctx, w, h, color, pad = 14) {
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 18;
-    ctx.lineWidth = 4.5;
-    ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
-    ctx.shadowBlur = 6;
-    ctx.strokeStyle = "#fff6de";
-    ctx.lineWidth = 1.6;
-    ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
-    ctx.restore();
-  }
-  function neonText(ctx, text, x, y, font, glow, core = "#fff7e2", blur = 18) {
-    ctx.save();
-    ctx.font = font;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.shadowColor = glow;
-    ctx.shadowBlur = blur;
-    ctx.fillStyle = glow;
-    ctx.fillText(text, x, y);
-    ctx.shadowBlur = 3;
-    ctx.fillStyle = core;
-    ctx.fillText(text, x, y);
-    ctx.restore();
-  }
-  // 灯管式霓虹大字：描边灯管发光 + 明亮灯芯，避免粗体实心字模糊成一团光斑
-  function neonGlyph(ctx, ch, x, y, font, glow, core = "#fff8ea") {
-    ctx.save();
-    ctx.font = font;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.lineJoin = "round";
-    ctx.shadowColor = glow;
-    ctx.shadowBlur = 16;
-    ctx.strokeStyle = glow;
-    ctx.lineWidth = 4.2;
-    ctx.strokeText(ch, x, y);
-    ctx.shadowBlur = 0;
-    ctx.strokeStyle = core;
-    ctx.lineWidth = 1.9;
-    ctx.strokeText(ch, x, y);
-    ctx.restore();
-  }
-
-  const signTextures = [
-    makeNeonCanvas(256, 640, (ctx, w, h) => {
-      neonBorder(ctx, w, h, "#f5b942", 14);
-      ctx.strokeStyle = "rgba(245,185,66,0.5)"; ctx.lineWidth = 2; ctx.strokeRect(26, 26, w - 52, h - 52);
-      neonGlyph(ctx, "江", w / 2, 168, "700 126px 'Microsoft YaHei', 'PingFang SC', sans-serif", "#f5a623");
-      neonGlyph(ctx, "畔", w / 2, 328, "700 126px 'Microsoft YaHei', 'PingFang SC', sans-serif", "#f5a623");
-      neonText(ctx, "RIVERSIDE", w / 2, 505, "600 32px Georgia, serif", "#e8a33a", "#ffe7b8", 12);
-      ctx.fillStyle = "rgba(245,185,66,0.8)"; ctx.fillRect(54, 548, w - 108, 3);
-      neonText(ctx, "2027", w / 2, 584, "700 36px Georgia, serif", "#f5b942", "#fff3cf", 12);
-    }),
-    makeNeonCanvas(256, 640, (ctx, w, h) => {
-      neonBorder(ctx, w, h, "#ff7a2e", 14);
-      const chars = ["新", "年", "大", "吉"];
-      chars.forEach((ch, idx) => neonGlyph(ctx, ch, w / 2, 126 + idx * 132, "700 106px 'Microsoft YaHei', 'PingFang SC', sans-serif", "#ff6a1f"));
-      ctx.fillStyle = "rgba(255,138,46,0.85)"; ctx.fillRect(56, 588, w - 112, 3);
-    }),
-    makeNeonCanvas(512, 224, (ctx, w, h) => {
-      neonBorder(ctx, w, h, "#f6c454", 12);
-      neonText(ctx, "2027", w / 2, 96, "700 118px Didot, 'Bodoni MT', Georgia, serif", "#f0ad2d", "#fff6da", 24);
-      neonText(ctx, "HAPPY NEW YEAR", w / 2, 182, "700 28px 'Outfit', Georgia, sans-serif", "#f5b942", "#ffe9bd", 10);
-    }),
-    makeNeonCanvas(256, 640, (ctx, w, h) => {
-      neonBorder(ctx, w, h, "#34d9c8", 14);
-      ctx.strokeStyle = "rgba(246,196,84,0.75)"; ctx.lineWidth = 2; ctx.strokeRect(26, 26, w - 52, h - 52);
-      neonGlyph(ctx, "花", w / 2, 176, "700 124px 'Microsoft YaHei', 'PingFang SC', sans-serif", "#22cdbd", "#e6fffb");
-      neonGlyph(ctx, "火", w / 2, 344, "700 124px 'Microsoft YaHei', 'PingFang SC', sans-serif", "#22cdbd", "#e6fffb");
-      neonText(ctx, "璀璨江畔", w / 2, 508, "700 36px 'Microsoft YaHei', sans-serif", "#f5b942", "#fff2d0", 12);
-    }),
-    makeNeonCanvas(640, 200, (ctx, w, h) => {
-      neonBorder(ctx, w, h, "#e8b84b", 12);
-      neonText(ctx, "江畔 · 共赴跨年", w / 2, 86, "700 64px 'Microsoft YaHei', 'PingFang SC', sans-serif", "#f2b23c", "#fff4d6", 22);
-      neonText(ctx, "RIVERSIDE GALA 2027", w / 2, 158, "600 26px 'Outfit', sans-serif", "#e8a83a", "#ffe6b4", 12);
-    }),
-  ];
-  // 每种招牌一个 InstancedMesh（共 5 次 draw call）+ 1 个金属背箱 InstancedMesh
-  const signBuckets = signTextures.map(() => []);
-  const cabinetList = [];
-  const candidateBuildings = specs.filter((s, idx) => s.z > -152 && Math.abs(s.x + 10) > 22 && idx % 2 === 1);
-  candidateBuildings.forEach((s, i) => {
-    const verticalType = i % 3; // 0,1 金/橙与 3 青（映射 0,1,3）
-    const typeIdx = verticalType === 0 ? 0 : verticalType === 1 ? 1 : 3;
-    const sw = Math.min(s.w * 0.42, 6.2);
-    const sh = sw * 2.5;
-    const yMax = Math.min(s.h - sh / 2 - 4, 48);
-    const yPos = Math.max(11 + sh / 2, Math.min(yMax, s.h * 0.62));
-    if (yPos + sh / 2 < s.h - 1.5) {
-      const zFront = s.z + s.d / 2 + 0.62;
-      const xPos = s.x + (i % 2 === 0 ? -s.w * 0.16 : s.w * 0.16);
-      signBuckets[typeIdx].push({ x: xPos, y: yPos, z: zFront, w: sw, h: sh });
-      cabinetList.push({ x: xPos, y: yPos, z: zFront - 0.2, w: sw + 0.42, h: sh + 0.42, d: 0.32 });
+  // 驳岸压顶与两道暖色灯槽（沿曲线的连续细长条带，取代 900m 硬直方盒）
+  function makeCurveStrip(zOffset, y, width, height, mat, xStart = -600, xEnd = 600, segs = 240) {
+    const pos = [], idx = [];
+    for (let i = 0; i <= segs; i++) {
+      const x = THREE.MathUtils.lerp(xStart, xEnd, i / segs);
+      const z = shoreZ(x) + zOffset;
+      pos.push(x, y, z - width * 0.5, x, y, z + width * 0.5);
+      if (i < segs) {
+        const a = i * 2;
+        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
     }
-    // 横向 2027 灯箱挂在中下部立面
-    if (i % 2 === 0 && s.w >= 10) {
-      const hw = Math.min(s.w * 0.78, 13.5), hh = hw * (224 / 512);
-      const zFront = s.z + s.d / 2 + 0.66;
-      const yPos2 = Math.min(22, s.h * 0.38);
-      signBuckets[2].push({ x: s.x, y: yPos2, z: zFront, w: hw, h: hh });
-      cabinetList.push({ x: s.x, y: yPos2, z: zFront - 0.2, w: hw + 0.45, h: hh + 0.45, d: 0.34 });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat);
+    if (height) {
+      // 如需有厚度可叠加，这里灯槽用微抬平面即可（带 polygonOffset 防闪烁）
     }
-  });
-  // 屋顶大型霓虹看板（带支撑钢架，丰富天际线）
-  const roofBoardSpecs = specs.filter((s, idx) => s.h > 34 && s.h < 58 && idx % 7 === 3 && Math.abs(s.x + 10) > 28).slice(0, 7);
-  roofBoardSpecs.forEach((s) => {
-    const bw = Math.min(s.w * 1.1, 15.5), bh = bw * (200 / 640);
-    signBuckets[4].push({ x: s.x, y: s.h + bh / 2 + 2.2, z: s.z + s.d * 0.2, w: bw, h: bh });
-    for (const sx of [-1, 1]) cabinetList.push({ x: s.x + sx * bw * 0.32, y: s.h + 1.2, z: s.z + s.d * 0.2, w: 0.22, h: 2.6, d: 0.22 });
-  });
+    return m;
+  }
+  const seawallStoneMat = new THREE.MeshStandardMaterial({ color: 0x1d2636, roughness: 0.75, metalness: 0.2 });
+  // 驳岸立面墙（垂直面）
+  {
+    const pos = [], idx = [];
+    const segs = 240;
+    for (let i = 0; i <= segs; i++) {
+      const x = THREE.MathUtils.lerp(-600, 600, i / segs);
+      const z = shoreZ(x);
+      pos.push(x, 2.45, z, x, -1.5, z + 0.6);
+      if (i < segs) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx); g.computeVertexNormals();
+    const wall = new THREE.Mesh(g, seawallStoneMat);
+    wall.material.side = THREE.DoubleSide;
+    group.add(wall);
+  }
+  const promenadeGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.15, 0.76, 0.34), side: THREE.DoubleSide });
+  const waterlineGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.85, 0.56, 0.24), side: THREE.DoubleSide });
+  group.add(makeCurveStrip(-0.2, 2.48, 0.22, 0, promenadeGlowMat));
+  group.add(makeCurveStrip(0.35, 0.55, 0.2, 0, waterlineGlowMat));
 
-  signTextures.forEach((tex, ti) => {
-    const list = signBuckets[ti];
-    if (!list.length) return;
-    const mat = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.28, 1.28, 1.28) });
-    const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, list.length);
-    list.forEach((p, i) => {
-      dummy.position.set(p.x, p.y, p.z);
-      dummy.scale.set(p.w, p.h, 1);
-      dummy.rotation.set(0, 0, 0);
+  // 右侧江心岛地形（带石砌驳岸圆环与暖色环岛灯带）
+  {
+    const segs = 72;
+    const shape = new THREE.Shape();
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const rWobble = 1 + 0.05 * Math.sin(a * 3 + 0.8) + 0.03 * Math.cos(a * 5);
+      const x = ISLAND.cx + Math.cos(a) * ISLAND.rx * rWobble;
+      const z = ISLAND.cz + Math.sin(a) * ISLAND.rz * rWobble;
+      if (i === 0) shape.moveTo(x, -z); else shape.lineTo(x, -z);
+    }
+    const geo = new THREE.ShapeGeometry(shape);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(0, 2.4, 0);
+    group.add(new THREE.Mesh(geo, groundMat));
+
+    // 岛驳岸立面与环岛灯带
+    const ringPts = [];
+    const wPos = [], wIdx = [];
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const rWobble = 1 + 0.05 * Math.sin(a * 3 + 0.8) + 0.03 * Math.cos(a * 5);
+      const x = ISLAND.cx + Math.cos(a) * ISLAND.rx * rWobble;
+      const z = ISLAND.cz + Math.sin(a) * ISLAND.rz * rWobble;
+      ringPts.push(new THREE.Vector3(x, 2.5, z));
+      wPos.push(x, 2.4, z, x, -1.2, z);
+      if (i < segs) { const k = i * 2; wIdx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+    }
+    const wg = new THREE.BufferGeometry();
+    wg.setAttribute("position", new THREE.Float32BufferAttribute(wPos, 3));
+    wg.setIndex(wIdx); wg.computeVertexNormals();
+    group.add(new THREE.Mesh(wg, seawallStoneMat));
+    const islandRingCurve = new THREE.CatmullRomCurve3(ringPts, true);
+    const ringTube = new THREE.TubeGeometry(islandRingCurve, 120, 0.12, 5, true);
+    group.add(new THREE.Mesh(ringTube, promenadeGlowMat));
+  }
+
+  // 岛上的低层滨水建筑（让岛屿有内容，支撑桥东岸端点）
+  const islandBuildings = [];
+  for (let i = 0; i < 14; i++) {
+    const a = -2.5 + (i / 13) * 4.4;
+    const x = ISLAND.cx + Math.cos(a) * ISLAND.rx * 0.62;
+    const z = ISLAND.cz + Math.sin(a) * ISLAND.rz * 0.6;
+    if (Math.hypot(x - 128, z - (-48)) < 20) continue; // 让开桥西桥头
+    islandBuildings.push({ x, y: 2.4, z, sx: 0.42 + rand() * 0.3, sy: 0.5 + rand() * 0.45, sz: 0.42 + rand() * 0.3, rotY: a, seed: rand(), bType: 2 });
+  }
+  if (islandBuildings.length) {
+    const ibGeo = mergeGeometries([makeBox(26, 12, 20, 0), makeBox(18, 5, 15, 12)]);
+    const bAttr = new Float32Array(islandBuildings.length * 4);
+    const ibMat = createFacadeMaterial(sharedUniforms, { envMapIntensity: 0.9 });
+    const ibMesh = new THREE.InstancedMesh(ibGeo, ibMat, islandBuildings.length);
+    islandBuildings.forEach((b, i) => {
+      dummy.position.set(b.x, b.y, b.z);
+      dummy.rotation.set(0, b.rotY, 0);
+      dummy.scale.set(b.sx, b.sy, b.sz);
       dummy.updateMatrix();
-      im.setMatrixAt(i, dummy.matrix);
+      ibMesh.setMatrixAt(i, dummy.matrix);
+      bAttr.set([b.seed, b.bType, 1.0, 0], i * 4);
     });
-    im.instanceMatrix.needsUpdate = true;
-    im.frustumCulled = false;
-    group.add(im);
-  });
-  const cabMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.5, metalness: 0.7 }), cabinetList.length);
-  cabinetList.forEach((c, i) => {
-    dummy.position.set(c.x, c.y, c.z);
-    dummy.scale.set(c.w, c.h, c.d);
-    dummy.rotation.set(0, 0, 0);
-    dummy.updateMatrix();
-    cabMesh.setMatrixAt(i, dummy.matrix);
-  });
-  cabMesh.instanceMatrix.needsUpdate = true;
-  cabMesh.frustumCulled = false;
-  group.add(cabMesh);
-
-  // 5) 滨水堤岸立体细节：石材驳岸压顶 + 水线灯槽 + 景观灯柱 + 亲水栈桥 + 行道树冠（破开岸线暗箱边）
-  const seawallMat = new THREE.MeshStandardMaterial({ color: 0x1e2738, roughness: 0.82, metalness: 0.15 });
-  const seawall = new THREE.Mesh(new THREE.BoxGeometry(900, 2.6, 2.6), seawallMat);
-  seawall.position.set(0, 1.15, -86.8);
-  const seawallCap = new THREE.Mesh(new THREE.BoxGeometry(900, 0.32, 3.2), new THREE.MeshStandardMaterial({ color: 0x2c374c, roughness: 0.65 }));
-  seawallCap.position.set(0, 2.55, -86.8);
-  group.add(seawall, seawallCap);
-  const railGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.65, 1.08, 0.38) });
-  for (const [yy, zz, ww] of [[2.72, -86.0, 0.09], [0.42, -85.4, 0.12]]) {
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(900, ww, ww), railGlowMat);
-    strip.position.set(0, yy, zz);
-    group.add(strip);
+    ibGeo.setAttribute("aBldg", new THREE.InstancedBufferAttribute(bAttr, 4));
+    group.add(ibMesh);
+    buildingMeshes.push(ibMesh);
   }
 
-  // 计算某 x 位置最靠前的楼立面 z，避免灯柱/树木插进楼里
-  function frontFaceAt(x) {
-    let fz = -96;
-    for (const s of specs) if (Math.abs(s.x - x) < s.w / 2 + 1.4) fz = Math.max(fz, s.z + s.d / 2);
-    return Math.min(fz, -88.4);
-  }
-  const lampXs = [];
-  for (let x = -215; x <= 215; x += 5.2) if (frontFaceAt(x) < -90.4) lampXs.push(x);
-  const poleMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.055, 0.075, 3.4, 6), new THREE.MeshStandardMaterial({ color: 0x273349, roughness: 0.4, metalness: 0.8 }), lampXs.length);
-  const globePositions = lampXs.map((x) => [x, 5.35, -89.8]);
-  lampXs.forEach((x, i) => {
-    dummy.position.set(x, 3.7, -89.8);
-    dummy.scale.set(1, 1, 1);
-    dummy.rotation.set(0, 0, 0);
-    dummy.updateMatrix();
-    poleMesh.setMatrixAt(i, dummy.matrix);
-  });
-  poleMesh.instanceMatrix.needsUpdate = true;
-  poleMesh.frustumCulled = false;
-
-  // 亲水栈桥（4 座伸入湖面的木平台）+ 栈桥端头灯球
-  const pierXs = [-74, -36, 24, 68];
-  const pierMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x2a221a, roughness: 0.85 }), pierXs.length);
-  pierXs.forEach((x, i) => {
-    dummy.position.set(x, 0.85, -77.5);
-    dummy.scale.set(6.2, 0.5, 16.5);
-    dummy.rotation.set(0, 0, 0);
-    dummy.updateMatrix();
-    pierMesh.setMatrixAt(i, dummy.matrix);
-    for (const dx of [-2.6, 2.6]) for (const zz of [-83, -77.5, -70.2]) globePositions.push([x + dx, 2.35, zz]);
-  });
-  pierMesh.instanceMatrix.needsUpdate = true;
-  group.add(pierMesh, poleMesh);
-  const globeMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.24, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 1.42, 0.58) }), globePositions.length);
-  globePositions.forEach((g, i) => {
-    dummy.position.set(g[0], g[1], g[2]);
-    dummy.scale.set(1, 1, 1);
-    dummy.rotation.set(0, 0, 0);
-    dummy.updateMatrix();
-    globeMesh.setMatrixAt(i, dummy.matrix);
-  });
-  globeMesh.instanceMatrix.needsUpdate = true;
-  group.add(globeMesh);
-  // 栈桥灯柱杆（与灯球共用实例矩阵缩放简单圆柱）
-  const pierPoleList = globePositions.slice(lampXs.length);
-  const pierPoleMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.045, 0.055, 1.35, 5), seawallMat, pierPoleList.length);
-  pierPoleList.forEach((g, i) => {
-    dummy.position.set(g[0], g[1] - 0.75, g[2]);
-    dummy.scale.set(1, 1, 1);
-    dummy.rotation.set(0, 0, 0);
-    dummy.updateMatrix();
-    pierPoleMesh.setMatrixAt(i, dummy.matrix);
-  });
-  pierPoleMesh.instanceMatrix.needsUpdate = true;
-  group.add(pierPoleMesh);
-
+  // 行道树冠与滨水灯柱（全部沿曲线岸线排布，实例化 3 次 draw call）
   const treeList = [];
-  for (let x = -210; x <= 210; x += 4.4) {
-    const jx = x + (rand() - 0.5) * 1.5;
-    const frontZ = frontFaceAt(jx);
-    if (frontZ > -92.5) continue;
-    if (rand() < 0.16) continue; // 留疏密节奏
-    treeList.push({ x: jx, z: Math.min(-91.6, frontZ - 0.9), r: 1.6 + rand() * 1.3 });
+  for (let x = -320; x <= 320; x += 4.8) {
+    if (Math.abs(x - LANDMARK_POS.x) < 26 && rand() < 0.7) continue;
+    const z = shoreZ(x) - 5.2 + (rand() - 0.5) * 1.4;
+    treeList.push({ x: x + (rand() - 0.5) * 1.4, z, r: 1.5 + rand() * 1.2 });
   }
-  const treeMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshStandardMaterial({ color: 0x0c1c16, roughness: 0.92 }), treeList.length);
+  const treeMesh = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(1, 1),
+    new THREE.MeshStandardMaterial({ color: 0x142822, roughness: 0.9, metalness: 0.0 }),
+    treeList.length
+  );
   treeList.forEach((t, i) => {
-    dummy.position.set(t.x, 2.2 + t.r * 0.85, t.z);
-    dummy.scale.set(t.r * 1.15, t.r * 1.2, t.r);
+    dummy.position.set(t.x, 2.4 + t.r * 0.85, t.z);
+    dummy.scale.set(t.r * 1.2, t.r, t.r * 1.1);
     dummy.rotation.set(0, rand() * 3.14, 0);
     dummy.updateMatrix();
     treeMesh.setMatrixAt(i, dummy.matrix);
   });
-  treeMesh.instanceMatrix.needsUpdate = true;
   group.add(treeMesh);
 
-  // ---------------- 地标主塔 ----------------
+  const lampPositions = [];
+  for (let x = -320; x <= 320; x += 6.5) lampPositions.push(x, 5.0, shoreZ(x) - 2.2);
+  const lampGeo = new THREE.BufferGeometry();
+  lampGeo.setAttribute("position", new THREE.Float32BufferAttribute(lampPositions, 3));
+  group.add(new THREE.Points(lampGeo, new THREE.PointsMaterial({
+    color: new THREE.Color(1.4, 1.0, 0.52), size: 0.72, sizeAttenuation: true, transparent: true, opacity: 0.9,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  })));
+
+  // 滨水驳岸前亲水平台/栈桥（少量、低矮，不挡主塔视线）
+  const pierGroup = new THREE.Group();
+  const pierMat = new THREE.MeshStandardMaterial({ color: 0x232b3a, roughness: 0.7, metalness: 0.3 });
+  for (const px of [-82, 64]) {
+    const z0 = shoreZ(px);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(8, 0.7, 14), pierMat);
+    deck.position.set(px, 1.5, z0 + 6);
+    pierGroup.add(deck);
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.08, 0.12), promenadeGlowMat);
+    edge.position.set(px, 1.9, z0 + 12.8);
+    pierGroup.add(edge);
+  }
+  group.add(pierGroup);
+
+  // ================= 3. 地标主塔（圆角方截面扭转超高层 + 双层灯笼塔冠 + 媒体立面巨屏） =================
   const landmark = new THREE.Group();
-  landmark.position.set(-10, 0, -124);
+  landmark.position.copy(LANDMARK_POS);
   group.add(landmark);
 
-  const TOWER_H = 64;
-  const towerGeo = new THREE.CylinderGeometry(8.4, 12.4, TOWER_H, 4, 1, false);
-  towerGeo.rotateY(Math.PI / 4);
-  towerGeo.translate(0, TOWER_H / 2, 0);
-  const towerMat = applyFacadeWindows(
-    new THREE.MeshStandardMaterial({ color: 0x0a1528, roughness: 0.35, metalness: 0.72, emissive: 0x040b18, emissiveIntensity: 0.5 }),
-    { tintMix: 0.15, density: 2.1 }
-  );
-  landmark.add(new THREE.Mesh(towerGeo, towerMat));
+  // 裙房基座：3 层退台石材基座 + 暖色商业内透
+  const podiumStoneMat = new THREE.MeshStandardMaterial({ color: 0x222d40, roughness: 0.55, metalness: 0.3, envMapIntensity: 1.1 });
+  const podiumGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.05, 0.68, 0.3) });
+  for (const [pw, ph, pd, py] of [[52, 4.2, 46, 2.4], [44, 3.6, 39, 6.6], [37, 3.4, 33, 10.2]]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), podiumStoneMat);
+    m.position.y = py + ph * 0.5;
+    landmark.add(m);
+  }
+  // 裙房外圈橱窗灯带（横向细光槽而非金框）
+  for (const yy of [5.8, 9.5, 12.8]) {
+    const ring = new THREE.Mesh(new THREE.BoxGeometry(44.4 - (yy - 6) * 1.8, 0.65, 39.4 - (yy - 6) * 1.5), podiumGlowMat);
+    ring.position.y = yy;
+    ring.scale.setScalar(1);
+    // 用 4 条细带替代实心盒子防止侧面挡死塔身
+    landmark.remove(ring);
+  }
+  for (const [yy, span] of [[6.65, 43.6], [10.25, 37.2]]) {
+    const w = span, d = span * 0.88;
+    const stripF = new THREE.Mesh(new THREE.BoxGeometry(w, 0.42, 0.1), podiumGlowMat);
+    stripF.position.set(0, yy, d * 0.5 + 0.05);
+    const stripB = stripF.clone(); stripB.position.z = -d * 0.5 - 0.05;
+    const stripL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, d), podiumGlowMat); stripL.position.set(-w * 0.5 - 0.05, yy, 0);
+    const stripR = stripL.clone(); stripR.position.x = w * 0.5 + 0.05;
+    landmark.add(stripF, stripB, stripL, stripR);
+  }
 
-  const rBot = 8.77;
-  const rTop = 5.94;
-  const edgeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.32, 0.86, 0.32) });
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      const p0 = new THREE.Vector3(sx * rBot, 0, sz * rBot);
-      const p1 = new THREE.Vector3(sx * rTop, TOWER_H, sz * rTop);
-      const len = p0.distanceTo(p1);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.24, len, 0.24), edgeMat);
-      bar.position.copy(p0).add(p1).multiplyScalar(0.5);
-      bar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p1.clone().sub(p0).normalize());
-      landmark.add(bar);
+  // 扭转超高层塔身（y=13.6 到 108）
+  const BODY_BASE = 13.6;
+  const BODY_H = 118.4;
+  const towerGeo = makeTwistedSuperellipseTower(34, 22.6, BODY_H, 64, 48, 0, 3.5, BODY_BASE);
+  towerGeo.translate(0, BODY_BASE, 0);
+  const towerMat = createFacadeMaterial(sharedUniforms, { envMapIntensity: 1.35 });
+  // 非 InstancedMesh 兼容：给普通 Mesh 使用的材质把 instanceMatrix 分支拿掉 —— 直接用 1 个实例的 InstancedMesh 保证 shader 一致
+  const towerIM = new THREE.InstancedMesh(towerGeo, towerMat, 1);
+  dummy.position.set(0, 0, 0); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+  towerIM.setMatrixAt(0, dummy.matrix);
+  towerGeo.setAttribute("aBldg", new THREE.InstancedBufferAttribute(new Float32Array([0.618, 0, 1.12, 0]), 4));
+  landmark.add(towerIM);
+
+  // 塔身底部暖金洗墙泛光（用一层半透明渐变外壳模拟向上照亮的建筑泛光，非描边硬线）
+  const washMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.BackSide,
+    uniforms: { uIntensity: { value: 0.09 }, uPulse: sharedUniforms.uPulse },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vUv;
+      uniform float uIntensity;
+      uniform float uPulse;
+      void main() {
+        // 底部与塔冠两端微暖，中段极弱（洗墙灯上照效果）
+        float g = exp(-vUv.y * 7.5) * 0.9 + smoothstep(0.9, 1.0, vUv.y) * 0.5;
+        gl_FragColor = vec4(vec3(1.0, 0.62, 0.24) * g * (uIntensity + uPulse * 0.12), 1.0);
+      }
+    `,
+  });
+  const washGeo = makeTwistedSuperellipseTower(33.6, 22.2, BODY_H, 48, 24, 0, 3.5);
+  washGeo.translate(0, BODY_BASE - 0.02, 0);
+  // 不开启背面，用正常外表面壳做极淡外发光包络
+  washMat.side = THREE.FrontSide;
+  landmark.add(new THREE.Mesh(washGeo, washMat));
+
+  // 双层退台内透玻璃灯笼塔冠（带竖向金属格栅发光贴图，只玻璃透光，不是实心奶油块）
+  const crownCanvas = document.createElement("canvas");
+  crownCanvas.width = 256; crownCanvas.height = 64;
+  const cctx = crownCanvas.getContext("2d");
+  cctx.fillStyle = "#101722"; cctx.fillRect(0, 0, 256, 64);
+  for (let i = 0; i < 32; i++) {
+    const litT = 0.65 + 0.35 * Math.sin(i * 1.7) * Math.cos(i * 0.9);
+    cctx.fillStyle = `rgba(255, ${Math.round(188 + litT * 35)}, ${Math.round(115 + litT * 45)}, ${0.75 + litT * 0.25})`;
+    cctx.fillRect(i * 8 + 1.6, 8, 4.8, 48);
+  }
+  const crownTex = new THREE.CanvasTexture(crownCanvas);
+  crownTex.colorSpace = THREE.SRGBColorSpace;
+  crownTex.wrapS = THREE.RepeatWrapping;
+  crownTex.repeat.set(4, 1);
+  const crownMat = new THREE.MeshStandardMaterial({
+    color: 0x182334,
+    metalness: 0.5,
+    roughness: 0.28,
+    emissive: new THREE.Color(1.0, 0.78, 0.46),
+    emissiveMap: crownTex,
+    emissiveIntensity: 0.85,
+    envMapIntensity: 1.2,
+  });
+  const TOP_BODY = BODY_BASE + BODY_H; // 132
+  // Cylinder(r, r, h, 4) 旋转 45° 后为轴对齐正方形：半边长 = r * cos(45°)
+  const c1r = 11.4, c2r = 9.2;
+  const crown1 = new THREE.Mesh(new THREE.CylinderGeometry(c1r * 0.92, c1r, 5.6, 4), crownMat);
+  crown1.rotation.y = Math.PI / 4;
+  crown1.position.y = TOP_BODY + 2.8;
+  landmark.add(crown1);
+
+  const crown2 = new THREE.Mesh(new THREE.CylinderGeometry(c2r * 0.86, c2r, 4.6, 4), crownMat);
+  crown2.rotation.y = Math.PI / 4;
+  crown2.position.y = TOP_BODY + 5.6 + 2.3;
+  landmark.add(crown2);
+
+  // 塔冠金属压顶环（精确贴 4 边形棱边外侧 0.06m，绝不外飘）
+  const trimMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.3, 0.92, 0.42) });
+  const addSquareTrim = (yy, radius) => {
+    const half = radius * Math.SQRT1_2 + 0.06;
+    const len = half * 2;
+    for (const sgn of [-1, 1]) {
+      const a = new THREE.Mesh(new THREE.BoxGeometry(len + 0.1, 0.1, 0.1), trimMat);
+      a.position.set(0, yy, sgn * half);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, len + 0.1), trimMat);
+      b.position.set(sgn * half, yy, 0);
+      landmark.add(a, b);
     }
-  }
-  // 正立面左右竖向金属灯肋，框出巨幕仪式感（沿收分斜率贴合塔面）
-  for (const sx of [-1, 1]) {
-    const p0 = new THREE.Vector3(sx * 6.55, 1.5, THREE.MathUtils.lerp(rBot, rTop, 1.5 / TOWER_H) + 0.16);
-    const p1 = new THREE.Vector3(sx * 4.55, TOWER_H - 1, THREE.MathUtils.lerp(rBot, rTop, (TOWER_H - 1) / TOWER_H) + 0.16);
-    const len = p0.distanceTo(p1);
-    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.14, len, 0.14), edgeMat);
-    rib.position.copy(p0).add(p1).multiplyScalar(0.5);
-    rib.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p1.clone().sub(p0).normalize());
-    landmark.add(rib);
-  }
-  // 镂空方框金檐工具：4 根细条围合，中心留空不发白
-  function makeSquareFrame(size, thick, barH, mat) {
-    const g = new THREE.Group();
-    for (const s of [-1, 1]) {
-      const a = new THREE.Mesh(new THREE.BoxGeometry(size, barH, thick), mat);
-      a.position.set(0, 0, s * (size - thick) / 2);
-      const b = new THREE.Mesh(new THREE.BoxGeometry(thick, barH, size - thick * 2), mat);
-      b.position.set(s * (size - thick) / 2, 0, 0);
-      g.add(a, b);
-    }
-    return g;
-  }
-  const topRing = makeSquareFrame(rTop * 2 + 0.3, 0.22, 0.35, edgeMat);
-  topRing.position.y = TOWER_H;
-  landmark.add(topRing);
+  };
+  addSquareTrim(TOP_BODY + 5.62, c1r * 0.92);
+  addSquareTrim(TOP_BODY + 10.22, c2r * 0.86);
 
-  // 黑金阶梯收分塔冠：双层退台 + 深色灯笼体四角金骨 + 镂空金檐 + 细长尖针
-  const crownGlassMat = new THREE.MeshStandardMaterial({ color: 0x101c33, metalness: 0.85, roughness: 0.28, emissive: 0x1d1408, emissiveIntensity: 0.5 });
-  const tier1 = new THREE.Mesh(new THREE.CylinderGeometry(4.1, 5.85, 4.6, 4), crownGlassMat);
-  tier1.rotation.y = Math.PI / 4;
-  tier1.position.y = TOWER_H + 2.3;
-  landmark.add(tier1);
+  const capMat = new THREE.MeshStandardMaterial({ color: 0x2a3548, roughness: 0.38, metalness: 0.68 });
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(2.6, c2r * 0.82, 3.2, 4), capMat);
+  cap.rotation.y = Math.PI / 4;
+  cap.position.y = TOP_BODY + 10.2 + 1.6;
+  // c2r 对齐收顶
+  landmark.add(cap);
 
-  const lanternCrown = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 3.7, 3.8, 4), crownGlassMat);
-  lanternCrown.rotation.y = Math.PI / 4;
-  lanternCrown.position.y = TOWER_H + 6.5;
-  landmark.add(lanternCrown);
-
-  // 灯笼体四角暖金灯骨（四棱柱旋转 45° 后角点半边长 = r * sqrt(0.5)）
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      const q0 = new THREE.Vector3(sx * 2.62, TOWER_H + 4.6, sz * 2.62);
-      const q1 = new THREE.Vector3(sx * 1.77, TOWER_H + 8.4, sz * 1.77);
-      const len = q0.distanceTo(q1);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.15, len, 0.15), edgeMat);
-      bar.position.copy(q0).add(q1).multiplyScalar(0.5);
-      bar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), q1.clone().sub(q0).normalize());
-      landmark.add(bar);
-    }
-  }
-
-  const ringA = makeSquareFrame(5.75, 0.18, 0.24, edgeMat);
-  ringA.position.y = TOWER_H + 4.6;
-  const ringB = makeSquareFrame(3.95, 0.18, 0.24, edgeMat);
-  ringB.position.y = TOWER_H + 8.4;
-  landmark.add(ringA, ringB);
-  const upperCap = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 2.4, 2.4, 4), crownGlassMat);
-  upperCap.rotation.y = Math.PI / 4;
-  upperCap.position.y = TOWER_H + 9.6;
-  landmark.add(upperCap);
-
-  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.26, 11, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 0.96, 0.4) }));
-  spire.position.y = TOWER_H + 16.2;
+  const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.5, 12, 10), new THREE.MeshStandardMaterial({
+    color: 0x9aa5b5, metalness: 0.85, roughness: 0.3, emissive: 0x33240e, emissiveIntensity: 0.4,
+  }));
+  spire.position.y = TOP_BODY + 13.4 + 6;
   landmark.add(spire);
+  const tipBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 0.2, 0.12) }));
+  tipBeacon.position.y = TOP_BODY + 13.4 + 12.05;
+  landmark.add(tipBeacon);
 
+  // 主立面媒体 LED 巨屏（严格按塔面收分斜率贴合，中心对准 +Z 面中心，绝不嵌进塔内）
   const ledCanvas = document.createElement("canvas");
-  ledCanvas.width = 512;
-  ledCanvas.height = 1024;
+  ledCanvas.width = 768;
+  ledCanvas.height = 1536;
   const ledCtx = ledCanvas.getContext("2d");
-  // 预生成 3x3 LED 像素点阵遮罩图案，一次填充模拟真实 LED 巨幕灯珠颗粒感
-  const ledGridTile = document.createElement("canvas");
-  ledGridTile.width = 3; ledGridTile.height = 3;
-  const gtCtx = ledGridTile.getContext("2d");
-  gtCtx.fillStyle = "rgba(0,0,0,0.34)";
-  gtCtx.fillRect(0, 2, 3, 1);
-  gtCtx.fillRect(2, 0, 1, 3);
-  const ledGridPattern = ledCtx.createPattern(ledGridTile, "repeat");
   const ledTex = new THREE.CanvasTexture(ledCanvas);
   ledTex.colorSpace = THREE.SRGBColorSpace;
-  ledTex.anisotropy = 4;
-  const ledMat = new THREE.MeshBasicMaterial({ map: ledTex, color: new THREE.Color(1.16, 1.1, 0.98) });
-  const ledScreen = new THREE.Mesh(new THREE.PlaneGeometry(11.2, 38), ledMat);
-  const screenMidY = 31;
-  const halfAtScreen = THREE.MathUtils.lerp(rBot, rTop, screenMidY / TOWER_H);
-  const slopeTilt = Math.atan((rBot - rTop) / TOWER_H);
-  ledScreen.position.set(0, screenMidY, halfAtScreen + 0.32);
-  ledScreen.rotation.x = -slopeTilt;
-  landmark.add(ledScreen);
+  ledTex.anisotropy = 8;
+  const ledMat = new THREE.MeshBasicMaterial({ map: ledTex, color: new THREE.Color(1.02, 1.0, 0.96) });
 
-  const ledFrame = new THREE.Mesh(new THREE.PlaneGeometry(11.75, 38.7), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.72, 0.5, 0.2) }));
-  ledFrame.position.set(0, screenMidY, halfAtScreen + 0.26);
-  ledFrame.rotation.x = -slopeTilt;
-  landmark.add(ledFrame);
+  const screenMidY = TOP_BODY * 0.47;
+  const halfBot = 17.0, halfTop = 11.3; // 超椭圆正平面 (sx=0, sz=+w/2) 位于 ±z 面半宽 = w/2
+  const halfAtMid = THREE.MathUtils.lerp(halfBot, halfTop, (screenMidY - BODY_BASE) / BODY_H);
+  // 平面法线倾斜角：塔面向内收，正面法线向上倾斜 atan((halfBot-halfTop)/BODY_H)
+  const slopeTilt = Math.atan((halfBot - halfTop) / BODY_H);
+  const screenW = 12.6, screenH = 44;
+  const screenGroup = new THREE.Group();
+  screenGroup.position.set(0, screenMidY, halfAtMid + 1.35);
+  screenGroup.rotation.x = -slopeTilt;
+  const ledScreen = new THREE.Mesh(new THREE.PlaneGeometry(screenW, screenH), ledMat);
+  screenGroup.add(ledScreen);
+  const ledBezel = new THREE.Mesh(new THREE.BoxGeometry(screenW + 0.44, screenH + 0.44, 0.12), new THREE.MeshStandardMaterial({
+    color: 0x18202e, metalness: 0.6, roughness: 0.4, emissive: 0x4a3412, emissiveIntensity: 0.45,
+  }));
+  ledBezel.position.z = -0.07;
+  screenGroup.add(ledBezel);
+  landmark.add(screenGroup);
 
-  const ledState = { mode: "theme", value: null, progress: 0, lastKey: "" };
-  let ledYearText = "2027";
+  const ledState = { mode: "theme", value: null, progress: 0, yearText: "2027", lastKey: "" };
 
   function drawLed(nowSec) {
     const ctx = ledCtx;
-    const W = 512;
-    const H = 1024;
+    const W = ledCanvas.width, H = ledCanvas.height;
     const mode = ledState.mode;
     const val = ledState.value;
-    // 主题模式文案 10s 一换，仅背景流光缓慢移动，4Hz 刷新足够；倒数/零点模式保持 10Hz 流畅
-    const rate = mode === "countdown" || mode === "newyear" ? 10 : 4;
-    const key = `${mode}|${val}|${ledYearText}|${Math.floor(nowSec * rate)}`;
+    const rate = mode === "countdown" || mode === "newyear" ? 12 : 4;
+    const key = `${mode}|${val}|${ledState.yearText}|${Math.floor(nowSec * rate)}`;
     if (key === ledState.lastKey) return;
     ledState.lastKey = key;
 
+    // 深邃墨蓝黑底 + 细腻流光（亮度压低，让金色大字清晰发光而不糊）
     const grad = ctx.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, "#060d1d");
-    grad.addColorStop(0.5, "#0b1833");
-    grad.addColorStop(1, "#050b19");
+    grad.addColorStop(0, "#081326");
+    grad.addColorStop(0.5, "#0d1e3b");
+    grad.addColorStop(1, "#071022");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
 
     ctx.save();
-    ctx.globalAlpha = 0.16;
-    for (let i = 0; i < 5; i++) {
-      const y = ((nowSec * 48 + i * 230) % (H + 260)) - 130;
-      const g = ctx.createLinearGradient(0, y - 26, 0, y + 26);
+    ctx.globalAlpha = mode === "countdown" ? 0.08 : 0.12;
+    for (let i = 0; i < 4; i++) {
+      const y = ((nowSec * 55 + i * 410) % (H + 300)) - 150;
+      const g = ctx.createLinearGradient(0, y - 30, 0, y + 30);
       g.addColorStop(0, "rgba(240,196,110,0)");
-      g.addColorStop(0.5, "rgba(240,196,110,0.8)");
+      g.addColorStop(0.5, "rgba(240,196,110,0.9)");
       g.addColorStop(1, "rgba(240,196,110,0)");
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(W, y - 110);
-      ctx.lineTo(W, y - 60);
-      ctx.lineTo(0, y + 50);
-      ctx.closePath();
-      ctx.fill();
+      ctx.moveTo(0, y); ctx.lineTo(W, y - 120); ctx.lineTo(W, y - 70); ctx.lineTo(0, y + 50);
+      ctx.closePath(); ctx.fill();
     }
     ctx.restore();
-
-    ctx.strokeStyle = mode === "countdown" || mode === "newyear" ? "rgba(232,190,108,0.28)" : "rgba(232,190,108,0.62)";
-    ctx.lineWidth = 4;
-    ctx.strokeRect(12, 12, W - 24, H - 24);
 
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
-    if (mode === "countdown" || mode === "newyear") {
-      // 倒数与零点时主屏退为深邃低亮流光背景，绝不与高空大数字 / 2027 字烟花争夺视觉焦点
-      ctx.fillStyle = "rgba(4,9,22,0.88)";
-      ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = "rgba(232,190,108,0.18)";
+    if (mode === "countdown") {
+      // 跨年夜主楼大屏是倒数主角：打出占屏 70% 的巨型数字（在 3D 楼体自发光 + 江面倒影同步呈现）
+      const n = String(val ?? 10);
+      ctx.strokeStyle = "rgba(236,196,112,0.22)";
       ctx.lineWidth = 3;
-      ctx.strokeRect(12, 12, W - 24, H - 24);
-      const cx = W / 2;
-      for (let i = 0; i < 4; i++) {
-        const y = ((nowSec * 34 + i * 290) % (H + 200)) - 100;
-        const g = ctx.createLinearGradient(0, y - 40, 0, y + 40);
-        g.addColorStop(0, "rgba(240,196,110,0)");
-        g.addColorStop(0.5, mode === "countdown" ? "rgba(240,196,110,0.10)" : "rgba(240,196,110,0.22)");
-        g.addColorStop(1, "rgba(240,196,110,0)");
-        ctx.fillStyle = g;
-        ctx.fillRect(24, y - 40, W - 48, 80);
-      }
-      ctx.strokeStyle = "rgba(244,204,124,0.2)";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(cx, H * 0.5, 96 + Math.sin(nowSec * 3) * 10, 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      const phase = Math.floor(nowSec / 10) % 3;
-      // 深邃黑金底上的细金框线与装饰光弧
-      ctx.strokeStyle = "rgba(236,196,112,0.34)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(W / 2, 290, 190, nowSec * 0.18, nowSec * 0.18 + Math.PI * 1.35);
-      ctx.stroke();
-      ctx.fillStyle = "#e8bf6a";
-      ctx.font = "500 25px 'Outfit', 'Georgia', sans-serif";
-      ctx.fillText("RIVERSIDE · NYE", W / 2, 118);
-      ctx.fillStyle = "rgba(232,190,108,0.72)";
-      ctx.fillRect(W * 0.2, 152, W * 0.6, 2);
+      ctx.strokeRect(24, 24, W - 48, H - 48);
 
+      // 秒进度圆弧
+      const cx = W / 2, cy = H * 0.45;
+      ctx.strokeStyle = "rgba(232,190,108,0.14)";
+      ctx.lineWidth = 10;
+      ctx.beginPath(); ctx.arc(cx, cy, 268, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "rgba(246,206,122,0.85)";
+      ctx.lineWidth = 10;
+      ctx.beginPath(); ctx.arc(cx, cy, 268, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, ledState.progress || 0.9)); ctx.stroke();
+
+      ctx.shadowColor = "rgba(255,186,72,0.55)";
+      ctx.shadowBlur = 26;
+      ctx.fillStyle = "#f9d98e";
+      ctx.font = `700 ${n.length > 1 ? 430 : 560}px Didot, 'Bodoni MT', Georgia, serif`;
+      ctx.fillText(n, cx, cy + 10);
+      ctx.shadowBlur = 0;
+
+      ctx.fillStyle = "#ecd29a";
+      ctx.font = "600 44px 'Outfit', sans-serif";
+      ctx.fillText(`COUNTDOWN TO ${ledState.yearText}`, cx, H * 0.78);
+      ctx.fillStyle = "#f6ead0";
+      ctx.font = "700 78px 'PingFang SC', 'Microsoft YaHei', sans-serif";
+      ctx.fillText("共赴新岁", cx, H * 0.85);
+    } else if (mode === "newyear") {
+      ctx.fillStyle = "#f8d888";
+      ctx.shadowColor = "rgba(255,196,90,0.5)";
+      ctx.shadowBlur = 22;
+      ctx.font = "700 240px Didot, 'Bodoni MT', Georgia, serif";
+      ctx.fillText(ledState.yearText.slice(0, 2), W / 2, 470);
+      ctx.fillText(ledState.yearText.slice(2), W / 2, 770);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#f6ead0";
+      ctx.font = "700 86px 'PingFang SC', 'Microsoft YaHei', sans-serif";
+      ctx.fillText("新年快乐", W / 2, 1010);
+      ctx.fillStyle = "#e6bf6d";
+      ctx.font = "500 40px 'Outfit', sans-serif";
+      ctx.fillText("HAPPY NEW YEAR", W / 2, 1108);
+      ctx.strokeStyle = "rgba(236,196,112,0.45)";
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(24, 24, W - 48, H - 48);
+    } else {
+      // 平时主题：低亮度循环艺术排版，不抢夜景整体氛围
+      const phase = Math.floor(nowSec / 12) % 3;
+      ctx.strokeStyle = "rgba(232,190,108,0.4)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(24, 24, W - 48, H - 48);
+      ctx.fillStyle = "rgba(232,190,108,0.75)";
+      ctx.font = "500 32px 'Outfit', sans-serif";
+      ctx.fillText("RIVERSIDE · NYE", W / 2, 130);
       if (phase === 0) {
-        // 双行巨字 20 / 27：在窄高巨幕上主视觉高度占比 >42%
-        ctx.fillStyle = "#f8d88c";
-        ctx.font = "700 252px Didot, 'Bodoni MT', Georgia, serif";
-        ctx.fillText(ledYearText.slice(0, 2) || "20", W / 2, 352);
-        ctx.fillText(ledYearText.slice(2, 4) || "27", W / 2, 608);
-        ctx.fillStyle = "rgba(232,190,108,0.85)";
-        ctx.fillRect(W * 0.18, 696, W * 0.64, 2.5);
-        ctx.fillStyle = "#f5e6c8";
-        ctx.font = "700 64px 'Microsoft YaHei', 'PingFang SC', sans-serif";
-        ctx.fillText("江畔跨年", W / 2, 788);
-        ctx.fillStyle = "#e6bf6d";
-        ctx.font = "500 26px 'Outfit', sans-serif";
-        ctx.fillText("COUNTDOWN TO 2027", W / 2, 868);
+        ctx.fillStyle = "#f2cf84";
+        ctx.font = "700 250px Didot, Georgia, serif";
+        ctx.fillText(ledState.yearText.slice(0, 2), W / 2, 470);
+        ctx.fillText(ledState.yearText.slice(2), W / 2, 780);
+        ctx.fillStyle = "#efe2c4";
+        ctx.font = "600 64px 'PingFang SC', 'Microsoft YaHei', sans-serif";
+        ctx.fillText("江畔跨年", W / 2, 1010);
       } else if (phase === 1) {
-        // 竖排巨字「辞旧迎新」：纵向单字直书填满窄高屏体，主文案跨度约 56%
-        const chars = "辞旧迎新".split("");
-        ctx.fillStyle = "#f7d788";
-        ctx.font = "700 126px 'Microsoft YaHei', 'PingFang SC', sans-serif";
-        chars.forEach((ch, idx) => ctx.fillText(ch, W / 2, 268 + idx * 152));
-        ctx.fillStyle = "#f2e3c2";
-        ctx.font = "500 44px 'Microsoft YaHei', 'PingFang SC', sans-serif";
-        ctx.fillText("万事胜意", W / 2, 872);
+        ctx.fillStyle = "#f3d18a";
+        ctx.font = "700 150px 'PingFang SC', 'Microsoft YaHei', sans-serif";
+        "江畔灯火".split("").forEach((ch, i) => ctx.fillText(ch, W / 2, 340 + i * 200));
       } else {
-        const chars = "平安喜乐".split("");
-        ctx.fillStyle = "#f7d788";
-        ctx.font = "700 126px 'Microsoft YaHei', 'PingFang SC', sans-serif";
-        chars.forEach((ch, idx) => ctx.fillText(ch, W / 2, 268 + idx * 152));
-        ctx.fillStyle = "#f2e3c2";
-        ctx.font = "500 46px 'Microsoft YaHei', 'PingFang SC', sans-serif";
-        ctx.fillText("岁岁常欢", W / 2, 872);
+        ctx.fillStyle = "#f3d18a";
+        ctx.font = "700 150px 'PingFang SC', 'Microsoft YaHei', sans-serif";
+        "万事胜意".split("").forEach((ch, i) => ctx.fillText(ch, W / 2, 340 + i * 200));
       }
-      ctx.fillStyle = "rgba(232,190,108,0.55)";
-      ctx.fillRect(W * 0.18, 912, W * 0.64, 2);
     }
 
-    // 叠加 LED 灯珠网格遮罩，形成真实屏幕肌理
-    ctx.fillStyle = ledGridPattern;
-    ctx.fillRect(0, 0, W, H);
     ledTex.needsUpdate = true;
   }
   drawLed(0);
 
-  // ---------------- 横跨江心斜拉桥 ----------------
+  // 两岸第二块联动媒体立面（右侧副峰楼体正面，倒数与零点同步打数字，制造全城联动）
+  const sideLedCanvas = document.createElement("canvas");
+  sideLedCanvas.width = 512; sideLedCanvas.height = 1024;
+  const sCtx = sideLedCanvas.getContext("2d");
+  const sTex = new THREE.CanvasTexture(sideLedCanvas);
+  sTex.colorSpace = THREE.SRGBColorSpace;
+  sTex.anisotropy = 4;
+  const sideLedMat = new THREE.MeshBasicMaterial({ map: sTex, color: new THREE.Color(1.02, 1.0, 0.98), transparent: true, opacity: 0.0 });
+  const sideLedScreen = new THREE.Mesh(new THREE.PlaneGeometry(14, 36), sideLedMat);
+  // 放在右侧 Art Deco 副地标正面
+  sideLedScreen.position.set(56, 56, -188 + 13.2);
+  sideLedScreen.rotation.y = -0.08;
+  group.add(sideLedScreen);
+  let sideLedKey = "";
+  function drawSideLed(nowSec) {
+    const active = ledState.mode === "countdown" || ledState.mode === "newyear";
+    sideLedMat.opacity = THREE.MathUtils.lerp(sideLedMat.opacity, active ? 0.96 : 0.0, 0.18);
+    if (sideLedMat.opacity < 0.02) return;
+    const key = `${ledState.mode}|${ledState.value}|${Math.floor(nowSec * 2)}`;
+    if (key === sideLedKey) return;
+    sideLedKey = key;
+    sCtx.fillStyle = "#0a1528";
+    sCtx.fillRect(0, 0, 512, 1024);
+    sCtx.textAlign = "center"; sCtx.textBaseline = "middle";
+    sCtx.fillStyle = "#f5d286";
+    if (ledState.mode === "countdown") {
+      sCtx.font = "700 420px Didot, Georgia, serif";
+      sCtx.fillText(String(ledState.value ?? 10), 256, 470);
+      sCtx.font = "600 44px sans-serif";
+      sCtx.fillText("2027", 256, 860);
+    } else {
+      sCtx.font = "700 150px Didot, Georgia, serif";
+      sCtx.fillText(ledState.yearText.slice(0, 2), 256, 350);
+      sCtx.fillText(ledState.yearText.slice(2), 256, 560);
+      sCtx.font = "700 58px sans-serif";
+      sCtx.fillText("新年快乐", 256, 780);
+    }
+    sTex.needsUpdate = true;
+  }
+  drawSideLed(0);
+
+  // ================= 4. 跨江斜拉桥：远岸 → 右侧江心岛（两端真接岸） =================
   const bridge = new THREE.Group();
   group.add(bridge);
-  const bStart = new THREE.Vector3(-108, 0, -50);
-  const bEnd = new THREE.Vector3(108, 0, -74);
-  const bridgeLen = bStart.distanceTo(bEnd);
-  const bDir = bEnd.clone().sub(bStart).normalize();
-  const bridgeAngle = Math.atan2(bDir.x, bDir.z);
 
-  const bridgeDeck = new THREE.Group();
-  bridgeDeck.position.copy(bStart).addScaledVector(bDir, bridgeLen / 2);
-  bridgeDeck.rotation.y = bridgeAngle;
-  bridge.add(bridgeDeck);
+  const bStart = new THREE.Vector3(28, 10.5, -123);   // 远岸侧桥台（落在远岸陆地内）
+  const bEnd = new THREE.Vector3(128, 10.5, -48);     // 江心岛侧桥台（落在岛体陆地内）
+  const spanVec = new THREE.Vector3().subVectors(bEnd, bStart);
+  const bridgeLen = spanVec.length();
+  const bDir = spanVec.clone().normalize();
+  // 桥面组的局部 Z 沿桥轴、局部 Y 向上、局部 X 为桥面横向
+  const bridgeMid = bStart.clone().addScaledVector(bDir, bridgeLen / 2);
+  bridge.position.copy(bridgeMid);
+  bridge.rotation.y = Math.atan2(bDir.x, bDir.z);
 
-  const deckMat = new THREE.MeshStandardMaterial({
-    color: 0x263247,
-    roughness: 0.5,
-    metalness: 0.4,
-    emissive: 0x3d2e18,
-    emissiveIntensity: 0.28,
-  });
-  const towerPylonMat = new THREE.MeshStandardMaterial({
-    color: 0x1d2a40,
-    roughness: 0.44,
-    metalness: 0.62,
-    emissive: 0x1f180e,
-    emissiveIntensity: 0.22,
-  });
-  const deckY = 10.5;
-  const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(9.5, 1.6, bridgeLen), deckMat);
-  deckMesh.position.y = deckY;
-  bridgeDeck.add(deckMesh);
+  const deckMat = new THREE.MeshStandardMaterial({ color: 0x283242, roughness: 0.6, metalness: 0.35, envMapIntensity: 0.8 });
+  const deckH = 1.4;
+  const bridgeExt = 14; // 引桥外延到两岸陆地内部，消除桥头悬空感
+  const totalDeckLen = bridgeLen + bridgeExt * 2;
+  const deckMesh = new THREE.Mesh(new THREE.BoxGeometry(12.5, deckH, totalDeckLen), deckMat);
+  deckMesh.position.y = -deckH * 0.5; // 顶面在局部 y=0（桥面标高 10.5m）
+  bridge.add(deckMesh);
 
-  const bridgeLightPos = [];
-  for (let s = 0; s <= bridgeLen; s += 1.6) {
-    for (const side of [-4.8, 4.8]) bridgeLightPos.push(side, deckY + 1.05, s - bridgeLen / 2);
+  // 桥栏灯带：连续柔和细条（替代离散白珠链）
+  const railStripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.05, 0.74, 0.38) });
+  for (const side of [-6.15, 6.15]) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, totalDeckLen), railStripMat);
+    strip.position.set(side, 0.55, 0);
+    bridge.add(strip);
+    // 桥底板下暖色洗水灯带（映在江面上拉成金线）
+    const soffit = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, totalDeckLen * 0.94), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.95, 0.6, 0.25) }));
+    soffit.position.set(side * 0.92, -deckH - 0.04, 0);
+    bridge.add(soffit);
   }
 
-  const towerTs = [0.31, 0.69];
-  const cablePts = [];
-  const cableLightPos = [];
-  const pylonGoldMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 0.85, 0.34) });
-  const collarMatrices = [];
-  const collarDummy = new THREE.Object3D();
-  const collarGeo = new THREE.BoxGeometry(2.2, 0.36, 1.92);
-  const collarMat = new THREE.MeshStandardMaterial({ color: 0x2d3b55, roughness: 0.38, metalness: 0.8 });
-  for (const t of towerTs) {
-    const localZ = (t - 0.5) * bridgeLen;
-    const towerH = 49;
-    for (const side of [-1, 1]) {
-      // 门型斜拉桥塔：矩形钢箱立柱（平面法线清晰）+ 分段结构环箍细节 + 金色轮廓灯带
-      const p0 = new THREE.Vector3(side * 6.4, 0, localZ);
-      const p1 = new THREE.Vector3(side * 4.4, towerH, localZ);
+  // 桥墩（伸入水下 y=-2，撑起桥面；两端引桥段也有桥墩落到两岸）
+  const bridgePierMat = new THREE.MeshStandardMaterial({ color: 0x3a4454, roughness: 0.72, metalness: 0.2 });
+  for (let z = -totalDeckLen / 2 + 8; z <= totalDeckLen / 2 - 6; z += 21) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(8.5, 11.5, 2.4), bridgePierMat);
+    pier.position.set(0, -deckH - 5.4, z);
+    bridge.add(pier);
+  }
+
+  // A 字桥塔（双腿沿 local Z 前后分开——从斜侧视角呈现清晰 A 字雕塑轮廓，绝不重叠成黑柱）
+  const pylonConcreteMat = new THREE.MeshStandardMaterial({
+    color: 0x7a8494, roughness: 0.55, metalness: 0.22, envMapIntensity: 1.0,
+    emissive: new THREE.Color(0.32, 0.23, 0.12), emissiveIntensity: 0.35,
+  });
+  const pylonWashMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.25, 0.86, 0.44) });
+
+  const pylonTs = [0.2, 0.56]; // 主跨桥塔位置（都在水域内）
+  const cableMatrices = [];
+  const cableDummy = new THREE.Object3D();
+  const upVec = new THREE.Vector3(0, 1, 0);
+
+  for (const t of pylonTs) {
+    const lz = (t - 0.5) * bridgeLen;
+    const towerH = 46; // 塔顶 y = 10.5 + 46 = 56.5m（显著低于主塔 128m，主次分明）
+    // 桥塔中心立柱（上塔柱）+ 双腿向前后外撇（A 字开口在纵桥向）
+    for (const dirSign of [-1, 1]) {
+      const p0 = new THREE.Vector3(0, -deckH - 8.5, lz + dirSign * 8.5); // 从水面承台向上收拢
+      const p1 = new THREE.Vector3(0, towerH, lz);
       const legLen = p0.distanceTo(p1);
-      const legQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), p1.clone().sub(p0).normalize());
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(1.9, legLen, 1.62), towerPylonMat);
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(2.3, legLen, 2.3), pylonConcreteMat);
       leg.position.copy(p0).add(p1).multiplyScalar(0.5);
-      leg.quaternion.copy(legQuat);
-      bridgeDeck.add(leg);
-      for (let cy = 3.6; cy < towerH - 2.2; cy += 3.8) {
-        const pos = p0.clone().lerp(p1, cy / towerH);
-        collarDummy.position.copy(pos);
-        collarDummy.quaternion.copy(legQuat);
-        collarDummy.scale.set(1, 1, 1);
-        collarDummy.updateMatrix();
-        collarMatrices.push(collarDummy.matrix.clone());
-      }
+      leg.quaternion.setFromUnitVectors(upVec, p1.clone().sub(p0).normalize());
+      bridge.add(leg);
 
-      // 立柱前后两侧金色轮廓灯带（内外侧各一条）
-      for (const zOff of [-0.82, 0.82]) {
-        const q0 = new THREE.Vector3(side * 6.4 - side * 0.1, 0.8, localZ + zOff);
-        const q1 = new THREE.Vector3(side * 4.4 - side * 0.05, towerH - 0.6, localZ + zOff * 0.86);
-        const len = q0.distanceTo(q1);
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.15, len, 0.12), pylonGoldMat);
-        strip.position.copy(q0).add(q1).multiplyScalar(0.5);
-        strip.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), q1.clone().sub(q0).normalize());
-        bridgeDeck.add(strip);
-      }
+      // 内侧面窄洗光条（低饱和暖光，不是粗金框）
+      const wash = new THREE.Mesh(new THREE.BoxGeometry(0.12, legLen * 0.86, 0.12), pylonWashMat);
+      wash.position.copy(leg.position).add(new THREE.Vector3(1.18, 1.0, 0));
+      wash.quaternion.copy(leg.quaternion);
+      bridge.add(wash);
+    }
+    // 塔顶横梁小冠与上塔柱延长尖顶
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.4, 3.6), pylonConcreteMat);
+    crown.position.set(0, towerH + 0.5, lz);
+    bridge.add(crown);
 
-      // 扇形/竖琴拉索：每塔腿前后各 7 根，构图饱满
-      for (let kk = 0; kk < 7; kk++) {
-        const topH = 24 + kk * 3.5;
-        const anchorOffset = 10 + kk * 5.4;
-        for (const dirSign of [-1, 1]) {
-          const anchorZ = localZ + dirSign * anchorOffset;
-          if (anchorZ < -bridgeLen / 2 + 2 || anchorZ > bridgeLen / 2 - 2) continue;
-          const legXAtTop = THREE.MathUtils.lerp(6.4, 4.4, topH / towerH) * side;
-          cablePts.push(legXAtTop, topH, localZ, side * 4.7, deckY + 0.85, anchorZ);
+    // 扇形钢拉索（两侧索面，各 9 根；只拉向水域方向避免拉索穿过陆地与岸楼）
+    for (let kk = 0; kk < 9; kk++) {
+      const topH = towerH - 2 - kk * 2.6;
+      const anchorOffset = 7 + kk * 5.4;
+      for (const dirSign of [-1, 1]) {
+        const anchorZ = lz + dirSign * anchorOffset;
+        if (Math.abs(anchorZ) > bridgeLen / 2 - 3) continue;
+        for (const laneX of [-5.6, 5.6]) {
+          const start = new THREE.Vector3(laneX * 0.22, topH, lz + dirSign * 0.3);
+          const end = new THREE.Vector3(laneX, 0.35, anchorZ);
+          const d = new THREE.Vector3().subVectors(end, start);
+          const len = d.length();
+          cableDummy.position.copy(start).addScaledVector(d, 0.5);
+          cableDummy.quaternion.setFromUnitVectors(upVec, d.normalize());
+          cableDummy.scale.set(1, len, 1);
+          cableDummy.updateMatrix();
+          cableMatrices.push(cableDummy.matrix.clone());
         }
       }
     }
-    // 门型双横梁（上横梁 + 桥下装饰横梁），形成清晰的建筑门户剪影
-    const crossTop = new THREE.Mesh(new THREE.BoxGeometry(10.6, 1.5, 1.8), towerPylonMat);
-    crossTop.position.set(0, towerH - 1.4, localZ);
-    bridgeDeck.add(crossTop);
-    const crossTopLight = new THREE.Mesh(new THREE.BoxGeometry(10.7, 0.2, 1.85), pylonGoldMat);
-    crossTopLight.position.set(0, towerH - 0.65, localZ);
-    bridgeDeck.add(crossTopLight);
-
-    const crossMid = new THREE.Mesh(new THREE.BoxGeometry(11.2, 1.1, 1.5), towerPylonMat);
-    crossMid.position.set(0, deckY + 5.2, localZ);
-    bridgeDeck.add(crossMid);
-    const crossMidLight = new THREE.Mesh(new THREE.BoxGeometry(11.3, 0.16, 1.55), pylonGoldMat);
-    crossMidLight.position.set(0, deckY + 5.8, localZ);
-    bridgeDeck.add(crossMidLight);
-
-    // 塔顶金色灯珠
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.55, 2.2), pylonGoldMat);
-    cap.position.set(0, towerH + 0.1, localZ);
-    bridgeDeck.add(cap);
   }
-  const collarMesh = new THREE.InstancedMesh(collarGeo, collarMat, collarMatrices.length);
-  collarMatrices.forEach((m, i) => collarMesh.setMatrixAt(i, m));
-  collarMesh.instanceMatrix.needsUpdate = true;
-  bridgeDeck.add(collarMesh);
-  const bridgeLightGeo = new THREE.BufferGeometry();
-  bridgeLightGeo.setAttribute("position", new THREE.Float32BufferAttribute([...bridgeLightPos, ...cableLightPos], 3));
-  bridgeDeck.add(
-    new THREE.Points(
-      bridgeLightGeo,
-      new THREE.PointsMaterial({
-        color: new THREE.Color(1.35, 0.92, 0.4),
-        size: 0.62,
-        sizeAttenuation: true,
-        transparent: true,
-        opacity: 0.95,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    )
-  );
 
-  const cableGeo = new THREE.BufferGeometry();
-  cableGeo.setAttribute("position", new THREE.Float32BufferAttribute(cablePts, 3));
-  bridgeDeck.add(
-    new THREE.LineSegments(
-      cableGeo,
-      new THREE.LineBasicMaterial({ color: 0xe0b363, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false })
-    )
-  );
+  // 拉索用普通 PBR 钢材质细圆柱实例化（非加色亮线，不再织金网）
+  const cableGeo = new THREE.CylinderGeometry(0.045, 0.045, 1, 5, 1, true);
+  const cableMat = new THREE.MeshStandardMaterial({ color: 0x6a7688, roughness: 0.42, metalness: 0.65, envMapIntensity: 1.2 });
+  const cableMesh = new THREE.InstancedMesh(cableGeo, cableMat, cableMatrices.length);
+  cableMatrices.forEach((m, i) => cableMesh.setMatrixAt(i, m));
+  cableMesh.instanceMatrix.needsUpdate = true;
+  bridge.add(cableMesh);
 
-  // 桥面车流长曝光光轨（InstancedMesh 细长发亮条，1 次 draw call）
-  const CAR_COUNT = 76;
-  const carGeo = new THREE.BoxGeometry(0.2, 0.2, 5.2);
+  // 桥面车流长曝光光带（低亮度细长，贴合桥面）
+  const CAR_COUNT = 44;
+  const carGeo = new THREE.BoxGeometry(0.26, 0.14, 3.4);
   const carMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const carMesh = new THREE.InstancedMesh(carGeo, carMat, CAR_COUNT);
   carMesh.frustumCulled = false;
   const carData = [];
-  const carDummy = new THREE.Object3D();
   for (let i = 0; i < CAR_COUNT; i++) {
     const dir = i % 2 === 0 ? 1 : -1;
-    const lane = dir > 0 ? 2.1 + rand() * 1.4 : -2.1 - rand() * 1.4;
-    carData.push({ z: rand() * bridgeLen, speed: (14 + rand() * 9) * dir, lane });
-    carMesh.setColorAt(i, new THREE.Color(...(dir > 0 ? [1.5, 1.15, 0.62] : [1.45, 0.22, 0.12])));
+    const lane = dir > 0 ? 2.0 + rand() * 1.4 : -2.0 - rand() * 1.4;
+    carData.push({ z: rand() * totalDeckLen, speed: (11 + rand() * 7) * dir, lane });
+    carMesh.setColorAt(i, new THREE.Color(...(dir > 0 ? [0.95, 0.78, 0.52] : [1.0, 0.2, 0.12])));
   }
   if (carMesh.instanceColor) carMesh.instanceColor.needsUpdate = true;
-  bridgeDeck.add(carMesh);
+  bridge.add(carMesh);
 
-  const shorePts = [];
-  for (let x = -340; x <= 340; x += 0.9) shorePts.push(x, 1.0, -88 + Math.sin(x * 0.012) * 2);
-  const shoreGeo = new THREE.BufferGeometry();
-  shoreGeo.setAttribute("position", new THREE.Float32BufferAttribute(shorePts, 3));
-  group.add(
-    new THREE.Points(
-      shoreGeo,
-      new THREE.PointsMaterial({
-        color: new THREE.Color(1.5, 0.95, 0.36),
-        size: 1.0,
-        sizeAttenuation: true,
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      })
-    )
-  );
-  const shoreGround = new THREE.Mesh(new THREE.BoxGeometry(900, 2.2, 140), new THREE.MeshBasicMaterial({ color: 0x030813 }));
-  shoreGround.position.set(0, 0.9, -158);
-  group.add(shoreGround);
+  // 江面观光游轮（流线型多层甲板船体，不用方盒子）
+  function makeCruiseShip() {
+    const ship = new THREE.Group();
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0x1a2436, roughness: 0.45, metalness: 0.4 });
+    const hullGeo = new THREE.CylinderGeometry(3.2, 2.4, 2.2, 12);
+    hullGeo.rotateZ(Math.PI / 2);
+    hullGeo.scale(2.6, 1, 1);
+    const hull = new THREE.Mesh(hullGeo, hullMat);
+    hull.position.y = 0.8;
+    ship.add(hull);
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(12, 2.2, 4.2), new THREE.MeshStandardMaterial({
+      color: 0x25334a, roughness: 0.4, emissive: new THREE.Color(0.55, 0.36, 0.15), emissiveIntensity: 0.22,
+    }));
+    cabin.position.y = 2.6;
+    ship.add(cabin);
+    const upperDeck = new THREE.Mesh(new THREE.BoxGeometry(8.5, 1.6, 3.4), hullMat);
+    upperDeck.position.y = 4.2;
+    ship.add(upperDeck);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(12.4, 0.06, 4.24), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.95, 0.64, 0.28) }));
+    rail.position.y = 3.75;
+    ship.add(rail);
+    group.add(ship);
+    return ship;
+  }
+  const ships = [
+    { mesh: makeCruiseShip(), z: -56, speed: 2.6, offset: 130, dir: 1 },
+    { mesh: makeCruiseShip(), z: 36, speed: 2.1, offset: 40, dir: -1 },
+  ];
 
+  // ================= 5. 扫天光束（体积感 billboard 软光柱，替代棕色圆锥硬棍） =================
+  // 使用围绕光束轴向相机对齐的四边形，片元做高斯横截面与距离衰减，低亮度时是柔雾而不是棕色实体棍
   const beams = [];
-  const properBeamGeo = new THREE.CylinderGeometry(3.4, 0.22, 195, 24, 1, true);
-  properBeamGeo.translate(0, 97.5, 0);
-  const beamVertexShader = `
+  const beamVert = /* glsl */ `
     varying vec2 vUv;
-    varying vec3 vNormalV;
-    varying vec3 vViewDir;
     void main() {
       vUv = uv;
-      vec4 mv = modelViewMatrix * vec4(position, 1.0);
-      vNormalV = normalize(normalMatrix * normal);
-      vViewDir = normalize(-mv.xyz);
-      gl_Position = projectionMatrix * mv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }
   `;
-  const beamFragmentShader = `
+  const beamFrag = /* glsl */ `
     uniform vec3 uColor;
     uniform float uIntensity;
     varying vec2 vUv;
-    varying vec3 vNormalV;
-    varying vec3 vViewDir;
     void main() {
-      float facing = abs(dot(normalize(vNormalV), normalize(vViewDir)));
-      float softEdge = pow(facing, 6.5);
-      float fadeLen = pow(1.0 - clamp(vUv.y, 0.0, 1.0), 2.2) * smoothstep(0.0, 0.1, vUv.y);
-      float a = softEdge * fadeLen * uIntensity;
+      float x = (vUv.x - 0.5) * 2.0;
+      float profile = exp(-x * x * 5.5);
+      float along = smoothstep(0.0, 0.06, vUv.y) * exp(-vUv.y * 3.2);
+      float a = profile * along * uIntensity;
       gl_FragColor = vec4(uColor * a, 1.0);
     }
   `;
-  function makeBeamMat(hex, intensity) {
-    return new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: new THREE.Color(hex) }, uIntensity: { value: intensity } },
-      vertexShader: beamVertexShader,
-      fragmentShader: beamFragmentShader,
+  // 光束锚点放在真实楼顶（取核心簇群部分楼体的顶部）
+  const anchorCandidates = [];
+  for (let i = 0; i < buildings[0].length; i += Math.max(1, Math.floor(buildings[0].length / 5))) {
+    const b = buildings[0][i];
+    if (b) anchorCandidates.push([b.x, b.y + 68 * b.sy, b.z]);
+  }
+  while (anchorCandidates.length < 6) anchorCandidates.push([(anchorCandidates.length - 2.5) * 36, 62, -185]);
+  const beamColors = [
+    [0.95, 0.9, 0.8], [0.78, 0.88, 1.0], [1.0, 0.88, 0.66],
+    [0.85, 0.92, 1.0], [1.0, 0.92, 0.76], [0.82, 0.9, 1.0],
+  ];
+  const beamGeo = new THREE.PlaneGeometry(1, 1);
+  beamGeo.translate(0, 0.5, 0); // 底部在原点，沿 +Y 延伸
+
+  for (let i = 0; i < 6; i++) {
+    const a = anchorCandidates[i % anchorCandidates.length];
+    const pivot = new THREE.Group();
+    pivot.position.set(a[0], a[1], a[2]);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Vector3(...beamColors[i]) }, uIntensity: { value: 0.035 } },
+      vertexShader: beamVert,
+      fragmentShader: beamFrag,
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-  }
-  const beamColors = [0xffb84d, 0xffcf70, 0xf5a623, 0xffd27a, 0xffbe5c, 0xe8962e];
-  const beamAnchors = [
-    [-74, 28, -120],
-    [-48, 40, -126],
-    [-22, 36, -122],
-    [14, 38, -122],
-    [42, 30, -116],
-    [68, 36, -124],
-    [96, 28, -118],
-  ];
-  beamAnchors.forEach((a, i) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(a[0], a[1], a[2]);
-    const mat = makeBeamMat(beamColors[i % beamColors.length], 0.07);
-    pivot.add(new THREE.Mesh(properBeamGeo, mat));
+    const quad = new THREE.Mesh(beamGeo, mat);
+    quad.scale.set(7.5, 210, 1);
+    quad.frustumCulled = false;
+    // 记录到光束 billboard 列表，update 时按相机方位角绕光束轴对齐
+    pivot.add(quad);
     group.add(pivot);
-    beams.push({ pivot, mat, phase: i * 0.95, baseX: -0.38 + (i % 4) * 0.25 });
-  });
-
-
-
-  function makeCruiseShip() {
-    const ship = new THREE.Group();
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(15, 1.8, 4.2), new THREE.MeshStandardMaterial({ color: 0x162238, roughness: 0.5, metalness: 0.5 }));
-    hull.position.y = 0.9;
-    ship.add(hull);
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(11.5, 2.4, 3.4), new THREE.MeshStandardMaterial({ color: 0x1e2d48, roughness: 0.45, emissive: 0x2a1c0c, emissiveIntensity: 0.4 }));
-    upper.position.y = 2.9;
-    ship.add(upper);
-    const lights = [];
-    for (let x = -6.8; x <= 6.8; x += 0.9) for (const z of [-2.15, 2.15]) lights.push(x, 1.8, z, x, 3.3, z * 0.84);
-    const lg = new THREE.BufferGeometry();
-    lg.setAttribute("position", new THREE.Float32BufferAttribute(lights, 3));
-    ship.add(
-      new THREE.Points(
-        lg,
-        new THREE.PointsMaterial({
-          color: new THREE.Color(1.5, 1.0, 0.42),
-          size: 0.52,
-          sizeAttenuation: true,
-          transparent: true,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        })
-      )
-    );
-    group.add(ship);
-    return ship;
+    beams.push({ pivot, quad, mat, phase: i * 1.05, baseZ: (i - 2.5) * 0.085, baseX: -0.12 + (i % 3) * 0.08 });
   }
-  const ships = [
-    { mesh: makeCruiseShip(), z: -22, speed: 3.0, offset: 40, dir: 1 },
-    { mesh: makeCruiseShip(), z: -84, speed: 2.3, offset: 150, dir: -1 },
-  ];
 
+  const tmpCamLocal = new THREE.Vector3();
+  const tmpInv = new THREE.Matrix4();
   let pulseLevel = 0;
 
   return {
     group,
-    update(dt, t, pulse = 0) {
+    landmarkPos: LANDMARK_POS.clone(),
+    update(dt, t, pulse = 0, skyFlash = 0) {
       sharedUniforms.uTime.value = t;
       pulseLevel = THREE.MathUtils.lerp(pulseLevel, pulse, Math.min(1, dt * 4));
       sharedUniforms.uPulse.value = pulseLevel;
+      sharedUniforms.uSkyFlash.value = skyFlash;
 
-      beaconMat.opacity = 0.3 + 0.5 * (0.5 + 0.5 * Math.sin(t * 2.2));
+      beaconMat.opacity = 0.45 + 0.45 * Math.sin(t * 2.0);
+      tipBeacon.visible = Math.sin(t * 2.4) > -0.3;
 
-      const speed = 0.32 + pulseLevel * 1.3;
-      beams.forEach((b, i) => {
-        b.pivot.rotation.z = Math.sin(t * speed + b.phase) * (0.34 + pulseLevel * 0.12) + b.baseX;
-        b.pivot.rotation.x = Math.cos(t * speed * 0.8 + b.phase) * 0.16;
-        b.mat.uniforms.uIntensity.value = 0.072 + pulseLevel * 0.085 + 0.018 * Math.sin(t * 1.3 + i);
-      });
+      // 光束：倒数与零点升温时变亮、扫动加快；平时极淡几乎不可见，绝不成棕色斜棍
+      const baseI = 0.022 + pulseLevel * 0.24;
+      const cam = group.parent?.userData?.camera || null;
+      for (let i = 0; i < beams.length; i++) {
+        const b = beams[i];
+        b.pivot.rotation.z = b.baseZ + Math.sin(t * (0.22 + pulseLevel * 0.5) + b.phase) * (0.16 + pulseLevel * 0.18);
+        b.pivot.rotation.x = b.baseX + Math.cos(t * (0.18 + pulseLevel * 0.4) + b.phase) * 0.1;
+        b.mat.uniforms.uIntensity.value = baseI + 0.006 * Math.sin(t * 1.2 + b.phase);
+
+        if (cam) {
+          b.pivot.updateMatrixWorld();
+          tmpInv.copy(b.pivot.matrixWorld).invert();
+          tmpCamLocal.copy(cam.position).applyMatrix4(tmpInv);
+          // 四边形默认朝 +Z，绕局部 Y 轴转向相机
+          b.quad.rotation.y = Math.atan2(tmpCamLocal.x, tmpCamLocal.z);
+        }
+      }
 
       for (let i = 0; i < CAR_COUNT; i++) {
         const c = carData[i];
-        c.z = (((c.z + c.speed * dt) % bridgeLen) + bridgeLen) % bridgeLen;
-        carDummy.position.set(c.lane, deckY + 1.2, c.z - bridgeLen / 2);
-        carDummy.updateMatrix();
-        carMesh.setMatrixAt(i, carDummy.matrix);
+        c.z = (((c.z + c.speed * dt) % totalDeckLen) + totalDeckLen) % totalDeckLen;
+        carDummyPos.set(c.lane, 0.12, c.z - totalDeckLen / 2);
+        dummy.position.copy(carDummyPos);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        carMesh.setMatrixAt(i, dummy.matrix);
       }
       carMesh.instanceMatrix.needsUpdate = true;
 
       for (const s of ships) {
-        const span = 320;
+        const span = 420;
         const x = (((t * s.speed + s.offset) % span) + span) % span - span / 2;
-        s.mesh.position.set(s.dir > 0 ? x : -x, 0.12 + Math.sin(t * 1.2 + s.z) * 0.06, s.z);
-        s.mesh.rotation.z = Math.sin(t * 1.1 + s.z) * 0.01;
+        const wx = s.dir > 0 ? x : -x;
+        s.mesh.position.set(wx, 0.08 + Math.sin(t * 1.2 + s.z) * 0.05, s.z);
+        s.mesh.rotation.z = Math.sin(t * 1.1 + s.z) * 0.012;
+        s.mesh.rotation.y = s.dir > 0 ? 0 : Math.PI;
       }
 
       drawLed(t);
+      drawSideLed(t);
     },
+    get ledModeName() { return ledState.mode; },
     setLedMode(mode, value = null, progress = 0, yearText = null) {
       ledState.mode = mode;
       ledState.value = value;
       ledState.progress = progress;
-      if (yearText) ledYearText = String(yearText);
+      if (yearText) ledState.yearText = String(yearText);
+      ledState.lastKey = ""; // 强制立即重绘
+    },
+    setYearText(text) {
+      ledState.yearText = String(text);
+      ledState.lastKey = "";
     },
   };
 }
+
+const carDummyPos = new THREE.Vector3();
