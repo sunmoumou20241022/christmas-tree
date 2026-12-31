@@ -817,6 +817,11 @@ button:focus-visible, a:focus-visible {
   gap: 18px;
   background: var(--bg);
   transition: opacity 0.28s ease, visibility 0s linear 0.28s;
+  animation: bootFailsafeFade 0.28s ease 2.05s forwards;
+}
+@keyframes bootFailsafeFade {
+  to { opacity: 0; visibility: hidden; pointer-events: none; }
+}
 }
 .boot.is-done { opacity: 0; visibility: hidden; pointer-events: none; }
 .boot p { margin: 0; font-size: 13px; letter-spacing: 0.22em; color: var(--gold); }
