@@ -550,7 +550,7 @@ function finishBoot() {
   window.__nyeReady = true;
 }
 // 墙钟兜底：即使首帧 WebGL 编译受低端 GPU 卡顿延后，也保证 2.4s 内纯色遮罩彻底移除
-bootFallbackTimer = setTimeout(finishBoot, 2100);
+bootFallbackTimer = setTimeout(finishBoot, 1400);
 
 function frame(nowMs) {
   requestAnimationFrame(frame);
