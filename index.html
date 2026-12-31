@@ -206,6 +206,18 @@
   </div>
 </main>
 
+<script>
+  /* 纯 HTML 阶段即启动墙钟兜底，确保模块网络/编译较慢时首屏纯色遮罩也在 2.8s 前消失 */
+  (function () {
+    setTimeout(function () {
+      var b = document.getElementById("boot");
+      if (b) {
+        b.classList.add("is-done");
+        setTimeout(function () { b.hidden = true; }, 280);
+      }
+    }, 2100);
+  })();
+</script>
 <script type="module" src="./app.js"></script>
 </body>
 </html>
